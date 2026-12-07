@@ -6,11 +6,12 @@ import { moveCharacter, createCapsuleController, capsuleSpawnClearance } from ".
 import { arcadeVehicleOptions, createArcadeVehicle } from "./arcadeVehicle.js";
 import { thirdPersonOptions, thirdPersonKeyMappings, createThirdPersonCamera } from "./thirdPersonCamera.js";
 import { staticMeshShape } from "./staticMesh.js";
+import { InvalidValue, finite } from "./invalidValue.js";
 
 const cameraOwners = new WeakMap(), canvasOwners = new WeakMap(), visualOwners = new WeakMap();
 const up = new THREE.Vector3(0, 1, 0);
 function positive(value, name, zero = false) {
-  if (!Number.isFinite(value) || (zero ? value < 0 : value <= 0)) throw new Error(`${name} must be ${zero ? "non-negative" : "positive"}.`);
+  if (!Number.isFinite(value) || (zero ? value < 0 : value <= 0)) throw new InvalidValue(`${name} must be ${zero ? "non-negative" : "positive"}.`);
   return value;
 }
 const RUN_AXIS = .9;
@@ -24,15 +25,15 @@ export function readable(v) {
 }
 function vector(value, fallback = [0, 0, 0]) {
   value ??= fallback;
-  if (Array.isArray(value) && value.length !== 3) throw new Error("Expected a three-component vector.");
+  if (Array.isArray(value) && value.length !== 3) throw new InvalidValue("Expected a three-component vector.");
   const v = Array.isArray(value) ? new THREE.Vector3(...value) : new THREE.Vector3(value.x, value.y, value.z);
-  if (![v.x, v.y, v.z].every(Number.isFinite)) throw new Error("Expected a finite three-component vector.");
+  if (![v.x, v.y, v.z].every(Number.isFinite)) throw new InvalidValue("Expected a finite three-component vector.");
   return v;
 }
 function rotation(value = [0, 0, 0, 1]) {
-  if (Array.isArray(value) && value.length !== 4) throw new Error("Expected a four-component quaternion.");
+  if (value === null || (Array.isArray(value) && value.length !== 4)) throw new InvalidValue("Expected a four-component quaternion.");
   const q = Array.isArray(value) ? new THREE.Quaternion(...value) : new THREE.Quaternion(value.x, value.y, value.z, value.w);
-  if (![q.x, q.y, q.z, q.w].every(Number.isFinite) || q.lengthSq() < 1e-12) throw new Error("Expected a nonzero finite quaternion.");
+  if (![q.x, q.y, q.z, q.w].every(Number.isFinite) || q.lengthSq() < 1e-12) throw new InvalidValue("Expected a nonzero finite quaternion.");
   return q.normalize();
 }
 
@@ -49,7 +50,7 @@ export async function createMechanics(options = {}) {
   // A single CCD pass discards remaining travel at mesh-road contacts, causing
   // visible slowdown despite a high reported chassis speed. Work stays bounded.
   world.integrationParameters.maxCcdSubsteps = maxCcdSubsteps;
-  const entries = new Map(), colliders = new Map(), contacts = new Map(), listeners = new Set(), changedColliders = new Set(), kinematicProps = new Set();
+  const entries = new Map(), colliders = new Map(), contacts = new Map(), listeners = new Set(), warnings = new Set(), changedColliders = new Set(), kinematicProps = new Set();
   let nextId = 1, accumulator = 0, disposed = false, paused = false, advancing = false;
   const diagnostics = { frames: 0, fixedSteps: 0, simulatedSeconds: 0, droppedSeconds: 0, negativeDeltaFrames: 0 };
   const forward = new THREE.Vector3(), right = new THREE.Vector3(), desired = new THREE.Vector3(), ride = new THREE.Vector3();
@@ -57,11 +58,27 @@ export async function createMechanics(options = {}) {
   const identity = { x: 0, y: 0, z: 0, w: 1 }, still = { x: 0, y: 0, z: 0 }, down = { x: 0, y: -1, z: 0 }, up = { x: 0, y: 1, z: 0 };
   const faceRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, down);
   const live = () => { if (disposed) throw new Error("Mechanics is disposed."); };
-  function requireEntry(handle) {
-    live();
-    const entry = entries.get(handle);
-    if (!entry) throw new Error("Body does not belong to this live mechanics world.");
-    return entry;
+  function warnOnce(message) {
+    if (warnings.has(message)) return;
+    warnings.add(message); console.warn(`[roseblox] ${message}`);
+  }
+  /**
+   * The rule for calls during play: they never stop the game's frame loop over a removed body or a bad value.
+   * Once `gone()`, the call returns `fallback`; a bad value warns once and does the same. Other errors still throw.
+   */
+  function duringPlay(name, run, fallback, gone = () => false) {
+    return (...args) => {
+      if (gone()) return fallback;
+      try { return run(...args); } catch (error) {
+        if (!(error instanceof InvalidValue)) throw error;
+        warnOnce(`${name} was ignored: ${error.message}`);
+        return fallback;
+      }
+    };
+  }
+  /** Add play commands to a handle; an ignored one returns false. Disposing the world removes every body, so `removed` covers that too. */
+  function addCommands(handle, commands) {
+    for (const [name, run] of Object.entries(commands)) handle[name] = duringPlay(name, run, false, () => handle.removed);
   }
   function notify(type, pair) {
     for (const fn of [...listeners]) { if (disposed) break; fn({ type, a: pair.a, b: pair.b }); }
@@ -141,30 +158,37 @@ export async function createMechanics(options = {}) {
     if (type === "kinematic") kinematicProps.add(entry);
     const handle = {
       id: nextId++, data: config.data ?? {},
-      get position() { return readable(requireEntry(handle).position.clone()); },
-      get quaternion() { return requireEntry(handle).quaternion.clone(); },
-      get grounded() { const e = requireEntry(handle); return e.vehicle?.grounded ?? e.state?.grounded ?? false; },
+      // Reads use the entry's own fields, which keep their last value after removal.
+      get position() { return readable(entry.position.clone()); },
+      get quaternion() { return entry.quaternion.clone(); },
+      get grounded() { return entry.vehicle?.grounded ?? entry.state?.grounded ?? false; },
       get removed() { return !entries.has(handle); },
+      bindObject(object) {
+        if (handle.removed) throw new Error("Body does not belong to this live mechanics world.");
+        return bind(entry, object);
+      },
+      remove: () => remove(handle),
+    };
+    addCommands(handle, {
       setVelocity(value) {
-        const e = requireEntry(handle), v = vector(value);
-        if (e.state) e.velocity.copy(v);
-        else if (e.body.isDynamic()) e.body.setLinvel(v, true);
-        else throw new Error("setVelocity requires a character or dynamic body; move kinematic props with moveTo.");
+        if (!entry.state && !body.isDynamic()) throw new Error("setVelocity requires a character or dynamic body; move kinematic props with moveTo.");
+        const v = vector(value);
+        if (entry.state) entry.velocity.copy(v); else body.setLinvel(v, true);
       },
       moveTo(value, q) {
-        const e = requireEntry(handle), p = vector(value);
-        if (!e.body.isKinematic() || e.state) throw new Error("moveTo requires a kinematic prop.");
-        e.body.setNextKinematicTranslation(p);
-        if (q !== undefined) e.body.setNextKinematicRotation(rotation(q));
+        if (!body.isKinematic() || entry.state) throw new Error("moveTo requires a kinematic prop.");
+        const p = vector(value), r = q === undefined ? null : rotation(q);
+        body.setNextKinematicTranslation(p);
+        if (r) body.setNextKinematicRotation(r);
       },
       setRotation(value) {
-        const e = requireEntry(handle), q = rotation(value);
+        const e = entry, q = rotation(value);
         e.body.setRotation(q, true);
         if (e.body.isKinematic()) e.body.setNextKinematicRotation(q);
         e.quaternion.copy(q); e.previousRotation.copy(q); changedColliders.add(e.collider);
       },
       teleport(value) {
-        const e = requireEntry(handle), p = vector(value);
+        const e = entry, p = vector(value);
         p.y += e.spawnClearance ?? 0;
         if (e.body.isKinematic() && !e.state) (e.carry ??= new THREE.Vector3()).add(vector(e.body.translation()).negate().add(p));
         e.body.setTranslation(p, true);
@@ -175,9 +199,7 @@ export async function createMechanics(options = {}) {
         changedColliders.add(e.collider);
         e.vehicle?.resetMotion(); readPose(e, true); present(e, 1); e.fps?.update(); e.third?.updateCamera(); e.vehicle?.updateCamera();
       },
-      bindObject(object) { return bind(requireEntry(handle), object); },
-      remove: () => remove(handle),
-    };
+    });
     entry.handle = handle; entries.set(handle, entry); colliders.set(collider.handle, handle);
     changedColliders.add(collider);
     return handle;
@@ -199,30 +221,45 @@ export async function createMechanics(options = {}) {
       entry.boost = new THREE.Vector3(); entry.inputVelocity = new THREE.Vector3();
       Object.defineProperties(handle, {
         /** World velocity from walking, pushes and the vertical speed (0 while standing). */
-        velocity: { get: () => { const e = requireEntry(handle); return readable(e.inputVelocity.clone().add(e.boost).setY(e.state.grounded && e.state.verticalVelocity <= 0 ? 0 : e.state.verticalVelocity)); } },
+        velocity: { get: () => readable(entry.inputVelocity.clone().add(entry.boost).setY(entry.state.grounded && entry.state.verticalVelocity <= 0 ? 0 : entry.state.verticalVelocity)) },
         /** A new jump press this fixed step that the engine did not use for a ground jump. */
-        jumpPressed: { get: () => requireEntry(handle).jumpPressed },
-        jumpHeld: { get: () => requireEntry(handle).state.jumpHeld },
+        jumpPressed: { get: () => entry.jumpPressed },
+        jumpHeld: { get: () => entry.state.jumpHeld },
       });
-      /** Set the velocity now; gravity keeps acting and walking input takes the horizontal part back as the push fades. */
-      handle.setMotion = value => {
-        const e = requireEntry(handle), v = vector(value);
-        e.state.verticalVelocity = v.y;
-        e.boost.set(v.x - e.inputVelocity.x, 0, v.z - e.inputVelocity.z);
-      };
-      handle.faceDirection = value => {
-        const e = requireEntry(handle), direction = vector(value);
-        if (direction.x * direction.x + direction.z * direction.z < 1e-12) return;
-        const sign = e.forwardAxis === "+Z" ? 1 : -1;
-        handle.setRotation(heading.setFromAxisAngle(up, Math.atan2(sign * direction.x, sign * direction.z)));
-      };
-      handle.jump = () => {
-        const e = requireEntry(handle);
-        if (!e.state.grounded || e.state.jumpHeld || e.jumpSpeed === 0) return false;
-        e.jumpRequested = true; return true;
-      };
+      addCommands(handle, {
+        /** Set the velocity now; gravity keeps acting and walking input takes the horizontal part back as the push fades. */
+        setMotion(value) {
+          const v = vector(value);
+          entry.state.verticalVelocity = v.y;
+          entry.boost.set(v.x - entry.inputVelocity.x, 0, v.z - entry.inputVelocity.z);
+        },
+        faceDirection(value) {
+          const direction = vector(value);
+          if (direction.x * direction.x + direction.z * direction.z < 1e-12) return;
+          const sign = entry.forwardAxis === "+Z" ? 1 : -1;
+          handle.setRotation(heading.setFromAxisAngle(up, Math.atan2(sign * direction.x, sign * direction.z)));
+        },
+        jump() {
+          if (!entry.state.grounded || entry.state.jumpHeld || entry.jumpSpeed === 0) return false;
+          entry.jumpRequested = true; return true;
+        },
+      });
       return handle;
     } catch (error) { remove(handle); throw error; }
+  }
+  /** The surface a first- and a third-person player share; `view` is its camera controller. */
+  function addPlayerControls(handle, entry, view) {
+    for (const name of ["active", "enabled", "locked"]) Object.defineProperty(handle, name, { get: () => view[name] });
+    addCommands(handle, {
+      start: () => view.start(), stop: () => view.stop(), pause: () => view.pause(), resume: () => view.resume(),
+      setAction: (action, enabled) => entry.input.setAction(action, enabled),
+      setAxis: (x, z) => entry.input.setAxis(finite(x, "Movement axis"), finite(z, "Movement axis")),
+      look: (dx, dy) => view.look(finite(dx, "Look movement"), finite(dy, "Look movement")),
+      setMoveSpeed(walk, run = walk) {
+        const speed = positive(walk, "speed", true), runSpeed = positive(run, "runSpeed", true);
+        entry.speed = speed; entry.runSpeed = runSpeed;
+      },
+    });
   }
   async function addThirdPersonPlayer(config = {}) {
     live();
@@ -241,17 +278,8 @@ export async function createMechanics(options = {}) {
       entry.input = await setupInput({ canvas, inputWindow: canvas.ownerDocument.defaultView, autoFocus: false, keyMappings: thirdPersonKeyMappings(config) });
       if (disposed || !entries.has(handle)) { entry.input.dispose(); throw new Error("Third-person player was removed during input initialization."); }
       entry.speed = speed; entry.runSpeed = runSpeed; entry.camera = camera;
-      entry.third = createThirdPersonCamera({ entry, config, input: entry.input, castSegment: api.castSegment, castRay, requireLive: () => requireEntry(handle), release });
-      for (const name of ["active", "enabled", "locked"]) Object.defineProperty(handle, name, { get: () => entry.third[name] });
-      for (const name of ["start", "stop", "pause", "resume"]) handle[name] = () => entry.third[name]();
-      handle.setAction = (action, enabled) => { requireEntry(handle); entry.input.setAction(action, enabled); };
-      handle.setAxis = (x, z) => { requireEntry(handle); entry.input.setAxis(x, z); };
-      handle.look = (dx, dy) => { requireEntry(handle); entry.third.look(dx, dy); };
-      handle.setMoveSpeed = (walk, run = walk) => {
-        requireEntry(handle);
-        const speed = positive(walk, "speed", true), runSpeed = positive(run, "runSpeed", true);
-        entry.speed = speed; entry.runSpeed = runSpeed;
-      };
+      entry.third = createThirdPersonCamera({ entry, config, input: entry.input, castSegment: api.castSegment, castRay, release });
+      addPlayerControls(handle, entry, entry.third);
       return handle;
     } catch (error) { release(); remove(handle); throw error; }
   }
@@ -273,20 +301,7 @@ export async function createMechanics(options = {}) {
         world: { has: candidate => entries.get(handle) === candidate }, getPosition: () => entry.renderPosition,
         onDispose() { if (cameraOwners.get(camera) === entry) cameraOwners.delete(camera); if (canvasOwners.get(canvas) === entry) canvasOwners.delete(canvas); },
       }, fpsOptions);
-      Object.defineProperties(handle, {
-        active: { get: () => entry.fps.active }, locked: { get: () => entry.fps.locked }, enabled: { get: () => entry.fps.enabled },
-      });
-      Object.assign(handle, {
-        start: () => { live(); entry.fps.start(); }, stop: () => entry.fps.stop(),
-        pause: () => entry.fps.pause(), resume: () => { live(); entry.fps.resume(); },
-        setAction: (action, enabled) => { requireEntry(handle); entry.input.setAction(action, enabled); },
-        setAxis: (x, z) => { requireEntry(handle); entry.input.setAxis(x, z); },
-        look: (dx, dy) => { requireEntry(handle); entry.fps.look(dx, dy); },
-        setMoveSpeed: (walk, run = walk) => {
-          requireEntry(handle);
-          entry.speed = positive(walk, "speed", true); entry.runSpeed = positive(run, "runSpeed", true);
-        },
-      });
+      addPlayerControls(handle, entry, entry.fps);
       return handle;
     } catch (error) {
       if (cameraOwners.get(camera) === entry) cameraOwners.delete(camera);
@@ -314,9 +329,13 @@ export async function createMechanics(options = {}) {
       if (canvas) entry.input = await setupInput({ canvas, inputWindow: canvas.ownerDocument.defaultView, autoFocus: false, keyMappings: { Space: "handbrake", KeyR: "reset" } });
       if (disposed || !entries.has(handle)) { entry.input?.dispose(); throw new Error("Vehicle was removed during input initialization."); }
       entry.collider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-      entry.vehicle = createArcadeVehicle({ entry, config, size, input: entry.input, castRay, castSegment: api.castSegment, requireLive: () => requireEntry(handle), release });
+      entry.vehicle = createArcadeVehicle({ entry, config, size, input: entry.input, castRay, castSegment: api.castSegment, release });
       for (const name of ["active", "enabled", "speed"]) Object.defineProperty(handle, name, { get: () => entry.vehicle[name] });
-      for (const name of ["start", "stop", "setControls", "reset"]) handle[name] = (...args) => entry.vehicle[name](...args);
+      addCommands(handle, {
+        start: () => entry.vehicle.start(), stop: () => entry.vehicle.stop(),
+        setControls: next => entry.vehicle.setControls(next ?? {}),
+        reset: (position, heading) => entry.vehicle.reset(position && vector(position), heading),
+      });
       entry.vehicle.updateCamera();
       return handle;
     } catch (error) { release(); remove(handle); throw error; }
@@ -514,12 +533,12 @@ export async function createMechanics(options = {}) {
     const t = e.body.translation(), feet = e.collider.halfHeight() + e.collider.radius();
     return castRay([t.x, t.y - feet + .05, t.z], [0, -1, 0], { maxDistance: .25, exclude: e.handle });
   }
-  function castRay(origin, direction, config = {}) {
-    live();
-    const o = vector(origin), d = vector(direction);
-    if (d.lengthSq() < 1e-12) throw new Error("Ray direction must be nonzero.");
+  function castRay(origin, direction, config) {
+    live(); config ??= {};
+    const o = vector(origin), d = vector(direction), maxDistance = finite(config.maxDistance ?? 100, "maxDistance");
+    // Too short to have a direction, as when something slows to a stop: nothing is hit.
+    if (d.lengthSq() < 1e-12 || maxDistance <= 0) return null;
     d.normalize();
-    const maxDistance = positive(config.maxDistance ?? 100, "maxDistance");
     const excluded = new Set(config.exclude ? (Array.isArray(config.exclude) ? config.exclude : [config.exclude]) : []);
     const included = config.bodies ? new Set(config.bodies) : null;
     // Rapier refreshes the broad phase on a physics step. Query edited colliders
@@ -546,20 +565,21 @@ export async function createMechanics(options = {}) {
     return { body: colliders.get(hit.collider.handle), point: readable(o.addScaledVector(d, hit.timeOfImpact)), normal: readable(hit.normal), distance: hit.timeOfImpact };
   }
   const api = {
-    addBody, addCharacter, addFpsPlayer, addThirdPersonPlayer, addArcadeVehicle, castRay,
+    addBody, addCharacter, addFpsPlayer, addThirdPersonPlayer, addArcadeVehicle,
+    castRay: duringPlay("castRay", castRay, null),
     addStaticMesh(mesh, config = {}) {
       live();
       return addBody({ friction: config.friction, restitution: config.restitution, sensor: config.sensor, collisionGroups: config.collisionGroups, data: config.data, type: "fixed" }, staticMeshShape(mesh, RAPIER, config));
     },
-    castSegment(from, to, config = {}) {
-      const origin = vector(from), direction = vector(to).sub(origin), distance = direction.length();
-      if (!distance) { live(); return null; }
-      return castRay(origin, direction, { ...config, maxDistance: distance });
-    },
+    castSegment: duringPlay("castSegment", (from, to, config = {}) => {
+      live();
+      const origin = vector(from), direction = vector(to).sub(origin);
+      return castRay(origin, direction, { ...config, maxDistance: direction.length() });
+    }, null),
     onCollision(fn) { live(); if (typeof fn !== "function") throw new Error("Collision listener must be a function."); listeners.add(fn); return () => listeners.delete(fn); },
     advance(dt, { paused: shouldPause = false, beforeStep, afterStep } = {}) {
       live();
-      if (!Number.isFinite(dt)) throw new Error("dt must be finite.");
+      if (!Number.isFinite(dt)) { warnOnce("advance did not step the game: dt must be finite."); dt = 0; }
       if (advancing) throw new Error("Mechanics.advance cannot be called recursively.");
       // RAF timestamps can precede a Timer constructed in the same frame.
       // Such a frame has no simulation time; it must not stop the host's RAF.

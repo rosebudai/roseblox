@@ -94,7 +94,12 @@ export async function createRpgWorld({ playerDefaults = {}, ...options } = {}) {
       get forward() { const v = axis.clone().applyQuaternion(body.quaternion); v.y = 0; return readable(v.lengthSq() ? v.normalize() : new THREE.Vector3(0, 0, -1)); },
       get grounded() { return body.grounded; },
       jump: () => body.jump(),
-      teleport: feet => body.teleport(feetVector(feet).add(new THREE.Vector3(0, height / 2, 0))),
+      teleport(feet = [0, 0, 0]) {
+        // The body rejects bad values, so a wrong-length array goes on as it is and a missing part as NaN, not 0.
+        if (Array.isArray(feet) && feet.length !== 3) return body.teleport(feet);
+        const [x, y, z] = ["x", "y", "z"].map((axis, i) => feet?.[axis] ?? feet?.[i] ?? NaN);
+        return body.teleport([x, y + height / 2, z]);
+      },
       remove: () => { body.remove(); root.removeFromParent(); },
     };
   }
@@ -106,9 +111,10 @@ export async function createRpgWorld({ playerDefaults = {}, ...options } = {}) {
     if (!Array.isArray(touchButtons)) throw new Error("touchButtons must be an array.");
     // Touchscreens get an overlay driving the same player. Pointer lock is still requested when a
     // mouse is present (touch laptops); phones skip it rather than wait for the request to fail.
+    // A caller's own lockPointer wins.
     const win = controls.canvas?.ownerDocument?.defaultView;
     const useTouch = touch === "auto" ? touchAvailable(win) : touch;
-    const lockPointer = !useTouch || finePointer(win);
+    const lockPointer = controls.lockPointer ?? (!useTouch || finePointer(win));
     const jumpSpeed = controls.jumpSpeed ?? RPG_MOVEMENT_DEFAULTS.jumpSpeed;
     const { spawn, visual } = prepareActor(model, feet, height, radius, modelYaw);
     let body;
@@ -156,7 +162,7 @@ export async function createRpgWorld({ playerDefaults = {}, ...options } = {}) {
       start: () => body.start(), stop: () => body.stop(),
       pause: () => body.pause(), resume: () => body.resume(),
       setAction: (name, down) => body.setAction(name, down),
-      setMoveSpeed: (walk, run = walk) => { body.setMoveSpeed(walk, run); animated.get(actor)?.locomotion.setSpeeds(walk, run); },
+      setMoveSpeed: (walk, run = walk) => { if (body.setMoveSpeed(walk, run) !== false) animated.get(actor)?.locomotion.setSpeeds(walk, run); },
       setVelocity: value => body.setMotion(value),
     });
   }

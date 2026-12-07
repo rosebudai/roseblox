@@ -32,7 +32,7 @@ export function thirdPersonKeyMappings(config) {
 }
 
 /** Shared orbit/collision, with distinct captured-mouse and free-cursor input. */
-export function createThirdPersonCamera({ entry, config, input, castSegment, castRay, requireLive, release }) {
+export function createThirdPersonCamera({ entry, config, input, castSegment, castRay, release }) {
   const { canvas, camera } = config, doc = canvas.ownerDocument, options = thirdPersonOptions(config);
   const cursor = canvas.style.cursor, savedUp = camera.up.clone();
   const target = new THREE.Vector3(), eye = new THREE.Vector3(), direction = new THREE.Vector3();
@@ -83,7 +83,6 @@ export function createThirdPersonCamera({ entry, config, input, castSegment, cas
     },
     // start() also ends a pause(), so a pause menu can resume with it; canvas clicks cannot.
     start() {
-      requireLive();
       suspended = false; enabled = true; controller.updateCamera(); mouse.start();
     },
     // Cancelling fallback look has no capture-loss event, so end the round here.

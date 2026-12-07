@@ -54,6 +54,10 @@ Options: `speed` (5), `runSpeed` (8), `jumpSpeed` (6.25, 0 disables jumping and 
 button), `radius` (.35), `facing` ('movement' turns the hero toward travel; 'camera'
 keeps it facing the view, for shooters), `distance`/`minDistance`/`maxDistance` (third
 person), `yaw`/`pitch`, `sensitivity`, `onAttack(event)` (left click while captured).
+`lockPointer: false` never captures the mouse: the cursor stays visible and free to click
+your HTML, moving it over the canvas still looks around (with edge turning), leaving the
+canvas does not pause, and left clicks on the canvas still call `onAttack`. Leave it unset
+otherwise: the mouse is captured on desktop and not on touch-only devices.
 
 Player: `start()`, `stop()`, `pause()`, `resume()`, `jump()`, `teleport([x,y,z])` (feet),
 `setMoveSpeed(walk, run)`, `setVelocity([x,y,z])`, `setAction(name, down)` for
@@ -108,4 +112,6 @@ and for kinematic bodies `moveTo([x,y,z])`, which moves smoothly over the next s
 - `castRay(origin, direction, {maxDistance, exclude: player.body})` and
   `castSegment(from, to, {exclude})` return `{body, point, normal, distance}` or null.
 - `onCollision(({type, a, b}) => ...)` reports `start`/`end` contacts with your `data`.
+- After `remove()`, commands do nothing, `active` and `locked` read false and other reads
+  keep their last value. In play, NaN or a wrong-size array is ignored with one warning.
 - Call `advance` exactly once per frame. `dispose()` releases physics and input.

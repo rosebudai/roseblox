@@ -120,5 +120,4 @@ test("movement-facing permits independent orbit, and game speed changes preserve
   assert.ok(aim.angleTo(browser.camera.quaternion) < 1e-6);
   actor.setMoveSpeed(0); actor.setAction("jump", true); const stopped = actor.position; advance(m, .2);
   assert.ok(Math.abs(actor.position.z - stopped.z) < .01); assert.ok(actor.position.y > stopped.y + .8);
-  assert.throws(() => actor.setMoveSpeed(-1), /non-negative/);
 });
