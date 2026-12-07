@@ -3,7 +3,6 @@ import { setupPhysics } from "./resources/physics/physicsSetup.js";
 import { setupInput } from "./resources/inputSetup.js";
 import { createFirstPersonCamera, firstPersonOptions } from "./firstPersonCamera.js";
 import { moveCharacter, createCapsuleController, capsuleSpawnClearance } from "./characterMotor.js";
-import { arcadeVehicleOptions, createArcadeVehicle } from "./arcadeVehicle.js";
 import { thirdPersonOptions, thirdPersonKeyMappings, createThirdPersonCamera } from "./thirdPersonCamera.js";
 import { staticMeshShape } from "./staticMesh.js";
 import { InvalidValue, finite } from "./invalidValue.js";
@@ -48,7 +47,7 @@ export async function createMechanics(options = {}) {
   const physics = await setupPhysics({ gravity: vector(options.gravity, [0, -9.81, 0]) });
   const { RAPIER, world, eventQueue } = physics;
   // A single CCD pass discards remaining travel at mesh-road contacts, causing
-  // visible slowdown despite a high reported chassis speed. Work stays bounded.
+  // visible slowdown despite a high reported speed. Work stays bounded.
   world.integrationParameters.maxCcdSubsteps = maxCcdSubsteps;
   const entries = new Map(), colliders = new Map(), contacts = new Map(), listeners = new Set(), warnings = new Set(), changedColliders = new Set(), kinematicProps = new Set();
   let nextId = 1, accumulator = 0, disposed = false, paused = false, advancing = false;
@@ -117,7 +116,7 @@ export async function createMechanics(options = {}) {
     const entry = entries.get(handle);
     if (!entry) return;
     entries.delete(handle); colliders.delete(entry.collider.handle); changedColliders.delete(entry.collider); kinematicProps.delete(entry);
-    entry.fps?.dispose(); entry.third?.dispose(); entry.vehicle?.dispose(); entry.input?.dispose();
+    entry.fps?.dispose(); entry.third?.dispose(); entry.input?.dispose();
     for (const object of entry.bindings) if (visualOwners.get(object) === entry) visualOwners.delete(object);
     entry.bindings.clear();
     for (const [key, pair] of [...contacts]) {
@@ -161,7 +160,7 @@ export async function createMechanics(options = {}) {
       // Reads use the entry's own fields, which keep their last value after removal.
       get position() { return readable(entry.position.clone()); },
       get quaternion() { return entry.quaternion.clone(); },
-      get grounded() { return entry.vehicle?.grounded ?? entry.state?.grounded ?? false; },
+      get grounded() { return entry.state?.grounded ?? false; },
       get removed() { return !entries.has(handle); },
       bindObject(object) {
         if (handle.removed) throw new Error("Body does not belong to this live mechanics world.");
@@ -197,7 +196,7 @@ export async function createMechanics(options = {}) {
         // Clear motion only: a held key, stick or touch button keeps driving the player.
         if (e.state) { e.state.verticalVelocity = 0; e.state.grounded = false; e.state.jumpHeld = !!e.input?.isActionActive("jump"); e.jumpRequested = false; e.velocity.set(0, 0, 0); e.boost.set(0, 0, 0); e.inputVelocity.set(0, 0, 0); e.jumpPressed = false; }
         changedColliders.add(e.collider);
-        e.vehicle?.resetMotion(); readPose(e, true); present(e, 1); e.fps?.update(); e.third?.updateCamera(); e.vehicle?.updateCamera();
+        readPose(e, true); present(e, 1); e.fps?.update(); e.third?.updateCamera();
       },
     });
     entry.handle = handle; entries.set(handle, entry); colliders.set(collider.handle, handle);
@@ -214,7 +213,7 @@ export async function createMechanics(options = {}) {
     try {
       const entry = entries.get(handle);
       entry.controller = createCapsuleController(physics);
-      entry.state = { enabled: true, grounded: false, verticalVelocity: 0, jumpHeld: false }; kinematicProps.delete(entry);
+      entry.state = { grounded: false, verticalVelocity: 0, jumpHeld: false }; kinematicProps.delete(entry);
       entry.velocity = vector(config.velocity); entry.spawnClearance = spawnClearance;
       entry.forwardAxis = forwardAxis; entry.autoFaceMovement = config.autoFaceMovement === true;
       entry.jumpSpeed = jumpSpeed; entry.jumpRequested = false; entry.jumpPressed = false;
@@ -288,17 +287,15 @@ export async function createMechanics(options = {}) {
     const { camera, canvas } = config;
     if (!camera?.isPerspectiveCamera || !canvas?.ownerDocument) throw new Error("FPS player requires the host's perspective camera and canvas.");
     if (cameraOwners.has(camera) || canvasOwners.has(canvas)) throw new Error("Release the existing FPS player before claiming this camera or canvas.");
-    const fpsOptions = firstPersonOptions({ ...config, hideBody: false });
+    const fpsOptions = firstPersonOptions(config);
     const speed = positive(config.speed ?? 5, "speed"), runSpeed = positive(config.runSpeed ?? 8, "runSpeed"), jumpSpeed = positive(config.jumpSpeed ?? 7, "jumpSpeed", true);
     const handle = addCharacter({ ...config, forwardAxis: "-Z" }), entry = entries.get(handle);
     cameraOwners.set(camera, entry); canvasOwners.set(canvas, entry);
     try {
       entry.input = await setupInput({ canvas, inputWindow: canvas.ownerDocument.defaultView, autoFocus: false });
       if (disposed || !entries.has(handle)) { entry.input.dispose(); throw new Error("FPS player was removed during input initialization."); }
-      entry.player = entry.state;
       entry.speed = speed; entry.runSpeed = runSpeed; entry.jumpSpeed = jumpSpeed; entry.camera = camera;
-      entry.fps = createFirstPersonCamera({ entity: entry, camera, canvas, controls: { enabled: false }, input: entry.input,
-        world: { has: candidate => entries.get(handle) === candidate }, getPosition: () => entry.renderPosition,
+      entry.fps = createFirstPersonCamera({ camera, canvas, input: entry.input, getPosition: () => entry.renderPosition,
         onDispose() { if (cameraOwners.get(camera) === entry) cameraOwners.delete(camera); if (canvasOwners.get(canvas) === entry) canvasOwners.delete(canvas); },
       }, fpsOptions);
       addPlayerControls(handle, entry, entry.fps);
@@ -308,37 +305,6 @@ export async function createMechanics(options = {}) {
       if (canvasOwners.get(canvas) === entry) canvasOwners.delete(canvas);
       remove(handle); throw error;
     }
-  }
-  async function addArcadeVehicle(config = {}) {
-    live();
-    const { camera, canvas } = config;
-    if (camera && (!camera.isPerspectiveCamera || (camera.parent && !camera.parent.isScene))) throw new Error("Vehicle camera must be a perspective camera at the scene root.");
-    if (canvas && !canvas.ownerDocument) throw new Error("Vehicle input requires the host canvas.");
-    if ((camera && cameraOwners.has(camera)) || (canvas && canvasOwners.has(canvas))) throw new Error("Release the existing controller before claiming this camera or canvas.");
-    const settings = arcadeVehicleOptions(config), size = vector(config.size, [1.8, .8, 3.6]);
-    for (const n of size.toArray()) positive(n, "Vehicle size");
-    const handle = addBody({ ...config, type: "dynamic", shape: { type: "box", size }, position: config.position ?? [0, 1, 0], quaternion: new THREE.Quaternion().setFromAxisAngle(up, settings.heading), sensor: false });
-    const entry = entries.get(handle);
-    if (camera) cameraOwners.set(camera, entry);
-    if (canvas) canvasOwners.set(canvas, entry);
-    const release = () => {
-      if (camera && cameraOwners.get(camera) === entry) cameraOwners.delete(camera);
-      if (canvas && canvasOwners.get(canvas) === entry) canvasOwners.delete(canvas);
-    };
-    try {
-      if (canvas) entry.input = await setupInput({ canvas, inputWindow: canvas.ownerDocument.defaultView, autoFocus: false, keyMappings: { Space: "handbrake", KeyR: "reset" } });
-      if (disposed || !entries.has(handle)) { entry.input?.dispose(); throw new Error("Vehicle was removed during input initialization."); }
-      entry.collider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-      entry.vehicle = createArcadeVehicle({ entry, config, size, input: entry.input, castRay, castSegment: api.castSegment, release });
-      for (const name of ["active", "enabled", "speed"]) Object.defineProperty(handle, name, { get: () => entry.vehicle[name] });
-      addCommands(handle, {
-        start: () => entry.vehicle.start(), stop: () => entry.vehicle.stop(),
-        setControls: next => entry.vehicle.setControls(next ?? {}),
-        reset: (position, heading) => entry.vehicle.reset(position && vector(position), heading),
-      });
-      entry.vehicle.updateCamera();
-      return handle;
-    } catch (error) { release(); remove(handle); throw error; }
   }
   function contactKey(a, b) { return a.id < b.id ? `${a.id}/${b.id}` : `${b.id}/${a.id}`; }
   const physicalContacts = new Map();
@@ -368,7 +334,6 @@ export async function createMechanics(options = {}) {
   function step(dt) {
     for (const e of entries.values()) {
       e.previousPosition.copy(e.position); e.previousRotation.copy(e.quaternion);
-      e.vehicle?.step(dt);
       if (!e.state) continue;
       desired.copy(e.velocity);
       let jumpDown = e.jumpRequested;
@@ -565,7 +530,7 @@ export async function createMechanics(options = {}) {
     return { body: colliders.get(hit.collider.handle), point: readable(o.addScaledVector(d, hit.timeOfImpact)), normal: readable(hit.normal), distance: hit.timeOfImpact };
   }
   const api = {
-    addBody, addCharacter, addFpsPlayer, addThirdPersonPlayer, addArcadeVehicle,
+    addBody, addCharacter, addFpsPlayer, addThirdPersonPlayer,
     castRay: duringPlay("castRay", castRay, null),
     addStaticMesh(mesh, config = {}) {
       live();
@@ -587,18 +552,18 @@ export async function createMechanics(options = {}) {
       advancing = true;
       try {
         if (options.autoPause !== false) for (const e of entries.values()) {
-          const controller = e.fps ?? e.third ?? e.vehicle;
+          const controller = e.fps ?? e.third;
           if (e.input && controller?.enabled && !controller.active) shouldPause = true;
         }
         const frameDelta = Math.min(dt, maxFrameDelta);
         diagnostics.frames++;
         if (shouldPause !== paused) {
           accumulator = 0; paused = shouldPause;
-          for (const e of entries.values()) { if (paused) { e.input?.reset(); e.vehicle?.clear(); e.jumpRequested = false; } readPose(e, true); }
+          for (const e of entries.values()) { if (paused) { e.input?.reset(); e.jumpRequested = false; } readPose(e, true); }
         }
         for (const e of entries.values()) e.fps?.update();
         for (const e of entries.values()) e.third?.updateInput(paused ? 0 : frameDelta);
-        if (paused) { for (const e of entries.values()) { e.third?.updateCamera(); e.vehicle?.updateCamera(); } return; }
+        if (paused) { for (const e of entries.values()) e.third?.updateCamera(); return; }
         diagnostics.droppedSeconds += dt - frameDelta;
         accumulator += frameDelta;
         let steps = 0;
@@ -617,7 +582,7 @@ export async function createMechanics(options = {}) {
           accumulator = Math.max(0, accumulator - dropped); diagnostics.droppedSeconds += dropped;
         }
         const alpha = options.interpolate === false ? 1 : Math.min(1, accumulator / fixedTimeStep);
-        for (const e of entries.values()) { present(e, alpha); e.fps?.update(); e.third?.updateCamera(); e.vehicle?.updateCamera(); }
+        for (const e of entries.values()) { present(e, alpha); e.fps?.update(); e.third?.updateCamera(); }
       } finally { advancing = false; }
     },
     getDiagnostics: () => ({ ...diagnostics, bodies: entries.size, contacts: contacts.size, disposed }),

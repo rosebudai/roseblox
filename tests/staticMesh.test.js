@@ -19,21 +19,22 @@ test("static mesh collisions match indexed/nonindexed transformed art, including
   }
 });
 
-for (const reversed of [false, true]) test(`vehicle drives across ${reversed ? "downward-wound" : "upward-wound"} mesh road with elevation and internal triangle seams`, async t => {
+for (const reversed of [false, true]) test(`a character walks across ${reversed ? "downward-wound" : "upward-wound"} mesh road with elevation and internal triangle seams`, async t => {
   const m = await createMechanics({ interpolate: false }); t.after(() => m.dispose());
   const geometry = new THREE.PlaneGeometry(20, 100, 4, 100); geometry.rotateX(-Math.PI / 2);
   const points = geometry.getAttribute("position");
   for (let i = 0; i < points.count; i++) points.setY(i, .6 * Math.sin(-points.getZ(i) * .08));
   if (reversed) { const indices = geometry.index.array; for (let i = 0; i < indices.length; i += 3) [indices[i], indices[i + 1]] = [indices[i + 1], indices[i]]; }
   const mesh = new THREE.Mesh(geometry); m.addStaticMesh(mesh, { surfaceUp: [0, 1, 0] });
-  const car = await m.addArcadeVehicle({ position: [0, .8, 35], maxSpeed: 15 });
-  for (let i = 0; i < 60; i++) m.advance(1 / 60); car.start(); car.setControls({ throttle: 1 });
-  let minimumSpeed = Infinity;
-  for (let i = 0; i < 240; i++) { m.advance(1 / 60); if (i > 90) minimumSpeed = Math.min(minimumSpeed, car.speed); }
-  assert.ok(car.position.z < -14, `progress ${car.position.z}`);
-  assert.ok(minimumSpeed > 12, `internal seam slowdown ${minimumSpeed}`);
-  const roadHeight = .6 * Math.sin(-car.position.z * .08);
-  assert.ok(Math.abs(car.position.y - .4 - roadHeight) < .12, `road offset ${car.position.y - .4 - roadHeight}`);
+  const walker = m.addCharacter({ position: [0, 1.4, 35], radius: .35, height: 1.1 });
+  for (let i = 0; i < 60; i++) m.advance(1 / 60);
+  walker.setVelocity([0, 0, -12]);
+  let slowest = Infinity, z = walker.position.z;
+  for (let i = 0; i < 240; i++) { m.advance(1 / 60); slowest = Math.min(slowest, (z - walker.position.z) * 60); z = walker.position.z; }
+  assert.ok(z < -12, `progress ${z}`);
+  assert.ok(slowest > 11, `internal seam slowdown ${slowest}`);
+  const roadHeight = .6 * Math.sin(-z * .08);
+  assert.ok(Math.abs(walker.position.y - .9 - roadHeight) < .12, `road offset ${walker.position.y - .9 - roadHeight}`);
   geometry.dispose(); mesh.material.dispose();
 });
 

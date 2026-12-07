@@ -1,6 +1,7 @@
 # Open-world RPG mechanics
 
-Import `{ createRpgWorld, fitRpgModel }` from `./rosie/roseblox.js`.
+`createRpgWorld` and `fitRpgModel` in `src/rpg.js` are the layer both shipped bundles build on;
+the character controls bundle exports them as `createWorld` (with its own defaults) and `fitModel`.
 Use your own Three.js scene, renderer, models, terrain, lighting, HUD and RAF loop.
 The module supplies physics and fitted characters; it creates no world art.
 
