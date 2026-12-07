@@ -1,25 +1,19 @@
 {
   "name": "roseblox-game-engine",
   "version": "0.1.0-dev",
-  "description": "Javascript game engine.",
-  "main": "src/index.js",
+  "description": "Physics, character controls and an RPG template for browser 3D games.",
   "type": "module",
   "exports": {
-    ".": "./src/index.js",
     "./mechanics": "./src/mechanics.js",
     "./rpg": "./src/rpg.js",
-    "./visuals": "./src/visuals.js",
     "./rpg-template": "./src/rpgTemplate.js",
     "./controls": "./src/controls.js",
-    "./package.json": "./package.json",
-    "./src/*": "./src/*"
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.js",
     "test:rpg-ui": "node scripts/check-rpg-ui.mjs",
-    "docs": "mkdir -p build/docs && jsdoc -c jsdoc.json",
-    "build:all": "npm run build && npm run docs",
     "test:rpg-combat": "node scripts/check-rpg-combat.mjs",
     "test:rpg-interaction": "node scripts/check-rpg-interaction.mjs",
     "test:rpg-bindings": "node scripts/check-rpg-bindings.mjs",
@@ -27,9 +21,7 @@
     "test:rpg-first-person": "node scripts/check-rpg-first-person.mjs",
     "test:rpg-ranged": "node scripts/check-rpg-ranged.mjs",
     "test:rpg-stalker": "node scripts/check-rpg-stalker.mjs",
-    "test:controls": "node scripts/check-controls.mjs",
-    "test:browser-game": "node tests/game-browser.mjs",
-    "test:browser-camera": "node tests/camera-browser.mjs"
+    "test:controls": "node scripts/check-controls.mjs"
   },
   "keywords": [],
   "author": "mike.liu.dev@gmail.com",
@@ -44,17 +36,12 @@
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "0.20.x",
-    "camera-controls": "3.1.x",
-    "miniplex": "2.0.x",
     "three": "0.184.x || 0.185.x"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.20.0",
-    "camera-controls": "3.1.2",
-    "miniplex": "2.0.0",
     "three": "0.184.0",
     "esbuild": "0.28.2",
-    "jsdoc": "4.0.5",
     "@playwright/test": "1.63.0"
   }
 }

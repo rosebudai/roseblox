@@ -69,16 +69,3 @@ Author car models, wheel animations, tracks, checkpoint sensors, lap rules, oppo
 Queries use collider geometry, independent of art visibility. Use optional `bodies:[handles]` only when deliberately restricting the query; include cover when needed. Sensors are excluded unless `sensors:true`. Bodies/queries optionally accept Rapier-packed `collisionGroups` (16-bit membership then 16-bit filter). New bodies and teleports are queryable immediately without stepping time. Collider queries use current simulation poses; visual interpolation is presentation only. Normal Three.js raycasting remains available for exact visual surface effects.
 
 `const off = mechanics.onCollision(({type,a,b})=>{})` reports `type:'start'|'end'` and body handles, including sensor entry/exit and character contacts. Use sensors for pickups, door zones or goals; rules and state transitions are your code. Removing a touching body ends its tracked contacts. `off()` unsubscribes. Advanced `mechanics.physics` exposes `{RAPIER,world}` for reading or specialized operations; adapter-owned bodies must be moved/removed through their handles. Never call `world.step` yourself.
-
-## Optional camera-held model fitting
-
-You can author weapon art directly with Three.js. For the existing projection-based fitting helper, import `createViewModels` from `./rosie/visuals.js`, then:
-
-```js
-const viewModels = createViewModels({camera});
-const weapon = await viewModels.attach(modelUrl, {
-  sourceForward:'long-axis', forwardHint:[0,0,1], framing:'held',
-});
-```
-
-Call `viewModels.update(dt)` before rendering and `viewModels.dispose()` on teardown. The handle has `.mesh` for small recoil/sway and `.dispose()`. `sourceForward` can instead be a known authored direction vector; `sourceUp` defaults to `[0,1,0]`. Long-axis fitting aligns geometry but cannot recognize the muzzle: the hint chooses front/back. `rotation:[x,y,z]` is an additional authored offset in radians. Held framing defaults to `screenPosition:[.5,-.76]`, `screenSize:[.72,.9]`, `distance:.9`, with NDC screen coordinates; only the held bottom may extend to -1.35. Direction, alignment, size and placement are separate. Use the generated local model URL; models are static unless their metadata lists animation clips. The helper uses scene lighting and has no world collision.
