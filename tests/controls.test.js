@@ -519,6 +519,37 @@ test("an animated NPC removed through its body handle, such as a ray hit, stops 
   advance(world, .1);
 });
 
+test("a removed player or NPC keeps its last feet position and facing, and every call on it is safe", async t => {
+  const { world, player } = await playing(t, { model: riggedHero() });
+  const npc = world.addNpc({ model: riggedHero(), feet: [3, 0, 0] });
+  npc.setVelocity([0, 0, 2]); advance(world, .5);
+  const vector = [4, 0, 4], args = { setAction: ["run", true], setAxis: [1, 0], look: [9, 9], setMoveSpeed: [1], playAnimation: ["Wave"], teleport: [vector], setVelocity: [vector], faceDirection: [vector] };
+  for (const actor of [npc, player]) {
+    const pose = () => [actor.position.toArray(), actor.forward.toArray(), actor.grounded, actor.velocity?.toArray()];
+    const before = pose();
+    actor.remove();
+    for (const name of Object.keys(actor)) if (typeof actor[name] === "function") actor[name](...(args[name] ?? []));
+    assert.deepEqual(pose(), before);
+    assert.equal(actor.body.removed, true);
+  }
+});
+
+test("a bad teleport or speed on a player is ignored, also by its walk animation", async t => {
+  const { world, player } = await playing(t, { model: riggedHero() }), warn = t.mock.method(console, "warn", () => {});
+  const before = player.position.toArray();
+  for (const feet of [[NaN, 0, 0], [5, 2], [5, 0, 5, 1], [5, null, 5], [5, 0, ""], { x: 5, y: 0 }, null, "here"]) {
+    assert.equal(player.teleport(feet), false, JSON.stringify(feet)); assert.deepEqual(player.position.toArray(), before);
+  }
+  player.setMoveSpeed(-1); assert.ok(warn.mock.callCount() >= 2);
+  player.setAxis(.5, 0); advance(world, .5);
+  assert.equal(player.animation, "walk");
+  player.setAxis(0, 0);
+  for (const feet of [[2, 0, 2], new THREE.Vector3(3, 0, 3)]) {
+    player.teleport(feet);
+    assert.deepEqual([player.position.x, player.position.z], [feet.x ?? feet[0], feet.z ?? feet[2]]);
+  }
+});
+
 test("an unrelated pointercancel or a teleport keeps held stick and button input", async t => {
   const world = await fixture(t), browser = surface(true);
   const player = await world.addPlayer({ ...browser, model: hero(), feet: [0, 0, 0] });

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Calls during play no longer stop the game's frame loop. Every command on a removed body, or on any body of a disposed world, does nothing and returns false, and reads keep their last value (a player reads inactive). A bad value (NaN, a wrong-size array, a zero quaternion, a negative speed) is ignored with one console warning, also in `castRay` and `castSegment`. `castRay` and `castSegment` return null for a zero or near-zero direction or distance, and `advance` treats a time step that is not finite as 0. Setup calls, `bindObject` on a removed body, `setVelocity` or `moveTo` on the wrong kind of body, and `advance` or casts on a disposed world still throw.
 - Character controls: `player.start()` resumes after `player.pause()`, like `resume()`; canvas clicks still do not.
 - Character controls: `playAnimation(name, {loop: true})` holds until the new `stopAnimation()` instead of yielding to locomotion on the next frame.
 - **Breaking:** peer dependencies are narrowed from `*` to the tested versions: `three` 0.184.x or 0.185.x, `@dimforge/rapier3d-compat` 0.20.x, `camera-controls` 3.1.x and `miniplex` 2.0.x. The 0.0.x README pinned three 0.163.0, Rapier 0.17.3 and camera-controls 2.10.1; upgrade those imports together.

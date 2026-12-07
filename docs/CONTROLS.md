@@ -108,4 +108,6 @@ and for kinematic bodies `moveTo([x,y,z])`, which moves smoothly over the next s
 - `castRay(origin, direction, {maxDistance, exclude: player.body})` and
   `castSegment(from, to, {exclude})` return `{body, point, normal, distance}` or null.
 - `onCollision(({type, a, b}) => ...)` reports `start`/`end` contacts with your `data`.
+- After `remove()`, commands do nothing, `active` and `locked` read false and other reads
+  keep their last value. In play, NaN or a wrong-size array is ignored with one warning.
 - Call `advance` exactly once per frame. `dispose()` releases physics and input.

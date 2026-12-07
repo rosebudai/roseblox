@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { finite } from "./invalidValue.js";
 
 const up = new THREE.Vector3(0, 1, 0);
 const approach = (value, target, amount) => value + Math.sign(target - value) * Math.min(Math.abs(target - value), amount);
@@ -14,14 +15,14 @@ export function arcadeVehicleOptions(config) {
 }
 
 /** Upright arcade chassis, not a wheel/suspension simulator. Owns no art or race rules. */
-export function createArcadeVehicle({ entry, config, size, input, castRay, castSegment, requireLive, release }) {
+export function createArcadeVehicle({ entry, config, size, input, castRay, castSegment, release }) {
   const { body, collider, handle } = entry;
   const { canvas, camera } = config, options = arcadeVehicleOptions(config);
   const spawn = entry.position.clone(), initialHeading = options.heading;
   const forward = new THREE.Vector3(), right = new THREE.Vector3(), velocity = new THREE.Vector3();
   const origin = new THREE.Vector3(), target = new THREE.Vector3(), eye = new THREE.Vector3(), direction = new THREE.Vector3();
   const quaternion = new THREE.Quaternion();
-  let enabled = false, active = false, grounded = false;
+  let enabled = false, active = false, grounded = false, finalSpeed;
   let controls = { throttle: 0, steer: 0, brake: 0, handbrake: false };
   const listeners = [];
   const listen = (object, type, fn) => { object?.addEventListener(type, fn); listeners.push(() => object?.removeEventListener(type, fn)); };
@@ -38,23 +39,19 @@ export function createArcadeVehicle({ entry, config, size, input, castRay, castS
     get active() { return active; },
     get enabled() { return enabled; },
     get grounded() { return grounded; },
-    get speed() { requireLive(); basis(body.rotation()); return velocity.copy(body.linvel()).dot(forward); },
-    start() { requireLive(); if (!active) clear(); enabled = active = true; canvas?.focus({ preventScroll: true }); },
+    get speed() { if (finalSpeed !== undefined) return finalSpeed; basis(body.rotation()); return velocity.copy(body.linvel()).dot(forward); },
+    start() { if (!active) clear(); enabled = active = true; canvas?.focus({ preventScroll: true }); },
     stop() { enabled = false; pause(); },
     setControls(next = {}) {
-      requireLive();
       const value = {};
       for (const name of ["throttle", "steer", "brake"]) {
-        const n = next[name] ?? 0;
-        if (!Number.isFinite(n)) throw new Error(`Vehicle ${name} must be finite.`);
+        const n = finite(next[name] ?? 0, `Vehicle ${name}`);
         value[name] = THREE.MathUtils.clamp(n, name === "brake" ? 0 : -1, 1);
       }
       controls = { ...value, handbrake: Boolean(next.handbrake) };
     },
     reset(position = spawn, heading = initialHeading) {
-      requireLive();
-      if (!Number.isFinite(heading)) throw new Error("Vehicle heading must be finite.");
-      handle.setRotation(quaternion.setFromAxisAngle(up, heading));
+      handle.setRotation(quaternion.setFromAxisAngle(up, finite(heading, "Vehicle heading")));
       handle.teleport(position);
     },
     resetMotion() { clear(); grounded = false; },
@@ -104,7 +101,7 @@ export function createArcadeVehicle({ entry, config, size, input, castRay, castS
       target.addScaledVector(forward, options.lookAhead);
       camera.up.copy(up); camera.lookAt(target); camera.updateMatrixWorld();
     },
-    dispose() { controller.stop(); for (const off of listeners) off(); release(); },
+    dispose() { finalSpeed = controller.speed; controller.stop(); for (const off of listeners) off(); release(); },
   };
   listen(canvas?.ownerDocument.defaultView, "blur", pause);
   listen(canvas?.ownerDocument.defaultView, "keydown", event => {
