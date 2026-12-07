@@ -36,6 +36,15 @@ function rotation(value = [0, 0, 0, 1]) {
   return q.normalize();
 }
 
+/** Makes a player the only owner of its camera and canvas, and returns the function that gives them up. */
+function claim(camera, canvas, entry) {
+  cameraOwners.set(camera, entry); canvasOwners.set(canvas, entry);
+  return () => {
+    if (cameraOwners.get(camera) === entry) cameraOwners.delete(camera);
+    if (canvasOwners.get(canvas) === entry) canvasOwners.delete(canvas);
+  };
+}
+
 /** Owns mechanics only. The host owns RAF, the renderer, scene and borrowed art. */
 export async function createMechanics(options = {}) {
   const fixedTimeStep = positive(options.fixedTimeStep ?? 1 / 60, "fixedTimeStep");
@@ -268,11 +277,7 @@ export async function createMechanics(options = {}) {
     thirdPersonOptions(config);
     const speed = positive(config.speed ?? 5, "speed"), runSpeed = positive(config.runSpeed ?? 8, "runSpeed");
     const handle = addCharacter({ ...config, forwardAxis: config.forwardAxis ?? "-Z" }), entry = entries.get(handle);
-    cameraOwners.set(camera, entry); canvasOwners.set(canvas, entry);
-    const release = () => {
-      if (cameraOwners.get(camera) === entry) cameraOwners.delete(camera);
-      if (canvasOwners.get(canvas) === entry) canvasOwners.delete(canvas);
-    };
+    const release = claim(camera, canvas, entry);
     try {
       entry.input = await setupInput({ canvas, inputWindow: canvas.ownerDocument.defaultView, autoFocus: false, keyMappings: thirdPersonKeyMappings(config) });
       if (disposed || !entries.has(handle)) { entry.input.dispose(); throw new Error("Third-person player was removed during input initialization."); }
@@ -290,21 +295,15 @@ export async function createMechanics(options = {}) {
     const fpsOptions = firstPersonOptions(config);
     const speed = positive(config.speed ?? 5, "speed"), runSpeed = positive(config.runSpeed ?? 8, "runSpeed"), jumpSpeed = positive(config.jumpSpeed ?? 7, "jumpSpeed", true);
     const handle = addCharacter({ ...config, forwardAxis: "-Z" }), entry = entries.get(handle);
-    cameraOwners.set(camera, entry); canvasOwners.set(canvas, entry);
+    const release = claim(camera, canvas, entry);
     try {
       entry.input = await setupInput({ canvas, inputWindow: canvas.ownerDocument.defaultView, autoFocus: false });
       if (disposed || !entries.has(handle)) { entry.input.dispose(); throw new Error("FPS player was removed during input initialization."); }
       entry.speed = speed; entry.runSpeed = runSpeed; entry.jumpSpeed = jumpSpeed; entry.camera = camera;
-      entry.fps = createFirstPersonCamera({ camera, canvas, input: entry.input, getPosition: () => entry.renderPosition,
-        onDispose() { if (cameraOwners.get(camera) === entry) cameraOwners.delete(camera); if (canvasOwners.get(canvas) === entry) canvasOwners.delete(canvas); },
-      }, fpsOptions);
+      entry.fps = createFirstPersonCamera({ camera, canvas, input: entry.input, getPosition: () => entry.renderPosition, onDispose: release }, fpsOptions);
       addPlayerControls(handle, entry, entry.fps);
       return handle;
-    } catch (error) {
-      if (cameraOwners.get(camera) === entry) cameraOwners.delete(camera);
-      if (canvasOwners.get(canvas) === entry) canvasOwners.delete(canvas);
-      remove(handle); throw error;
-    }
+    } catch (error) { release(); remove(handle); throw error; }
   }
   function contactKey(a, b) { return a.id < b.id ? `${a.id}/${b.id}` : `${b.id}/${a.id}`; }
   const physicalContacts = new Map();
