@@ -35,15 +35,16 @@ We love hearing ideas for new features! Please create an issue with:
    ```bash
    npm install
    ```
-4. Build the engine:
+4. Build the bundles:
    ```bash
    npm run build
    ```
-5. Test your changes in the example:
+5. Run the tests and try your change in an example:
    ```bash
-   cd examples/adventure
+   npm test
    python3 -m http.server 8001
    ```
+   Then open `http://localhost:8001/examples/controls/`.
 
 ### Pull Request Process
 
@@ -62,23 +63,15 @@ We love hearing ideas for new features! Please create an issue with:
 
 - Use ES6+ module syntax
 - Follow the existing code structure and patterns
-- Keep the ECS (Entity-Component-System) architecture in mind
 - Document public APIs with JSDoc comments
 
 ### Architecture Guidelines
 
-When contributing, please follow these architectural principles:
-
-1. **Engine vs Game Separation**: Core engine functionality belongs in `src/`, game-specific code belongs in examples
-2. **ECS with Miniplex**: Use entities, components, and systems appropriately
+The library supplies physics, collision, character controls, cameras, mouse capture and pause. Game rules, art and UI belong in the game.
 
 ### Testing
 
-Currently, we're working on adding a comprehensive test suite. When adding new features:
-
-- Consider how it could be tested
-- Add examples demonstrating the feature
-- Ensure existing examples still work
+Add or update a test in `tests/` for each behavior change and run `npm test`. The README lists the browser checks.
 
 ## Questions?
 

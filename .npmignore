@@ -8,7 +8,6 @@ examples/
 npm-debug.log*
 
 # Documentation source
-jsdoc.json
 docs/
 
 # Development container
@@ -25,9 +24,6 @@ Dockerfile.devcontainer
 *.swp
 *.swo
 
-# Build artifacts that aren't the main bundle
-build/docs/
-
 # Test files (when added)
 **/*.test.js
 **/*.spec.js
@@ -42,7 +38,7 @@ __tests__/
 
 # Keep only the essential files for npm package:
 # - src/ (source code)
-# - build/roseblox-game-engine.js (built bundle)
+# - build/ (built bundles)
 # - package.json
 # - README.md
 # - LICENSE

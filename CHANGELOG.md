@@ -47,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bias decorative ground materials behind coplanar solid floors to prevent depth fighting while preserving geometry, scenery heights and physics.
 - Update examples to the supported browser dependencies and document instance lifecycle/input focus.
 
+### Removed
+
+- **Breaking:** the full engine: the package's main entry, `./visuals` and `./src/*` exports, `createGame`, `createEngine`, `engine`, `CoreComponents`, `createHud`, `createVoxelKit` and `createViewModels`, with their guide, examples, benchmarks and build outputs (`roseblox.js`, `roseblox-game-engine.js`, `visuals.js`). Unreleased entries above and below about those APIs never shipped. The character controls and the RPG template are unchanged. Version 0.0.2 on npm is unaffected.
+- The `miniplex` and `camera-controls` peer dependencies.
+
 ### Fixed
 
 - Removing an animated entity no longer re-adds it to physics/render queries, which crashed the next step reading its freed rigid body.
