@@ -31,7 +31,7 @@ function fixture(t, { request, timeoutMs = 40, surface } = {}) {
   const doc = surface?.doc ?? new FakeTarget();
   const win = surface?.win ?? new FakeTarget();
   const record = { state: 'ready', enters: [], pauses: 0, fires: 0, held: false,
-    moves: [], fireEvents: [], modes: [], pending: [], resetInputs: 0, exits: 0, captures: [],
+    moves: [], fireEvents: [], modes: [], resetInputs: 0, exits: 0, captures: [],
     gameplay: { hp: 100, ammo: 12, position: 0 }, resets: 0 };
   let requests = 0;
   canvas.dataset = {};
@@ -58,10 +58,8 @@ function fixture(t, { request, timeoutMs = 40, surface } = {}) {
     pause: () => { record.pauses++; record.state = 'paused'; },
     look: (dx, dy) => record.moves.push([dx, dy]),
     fire: event => { record.fires++; record.fireEvents.push(event); record.held = true; },
-    release: () => { record.held = false; },
     resetInput: () => { record.resetInputs++; record.held = false; },
     modeChanged: mode => record.modes.push(mode),
-    pendingChanged: pending => record.pending.push(pending),
   });
   t.after(() => controls.dispose());
   const acquire = () => { doc.pointerLockElement = canvas; doc.emit('pointerlockchange'); };
@@ -74,7 +72,6 @@ test('missing pointer lock API enters playable fallback without a retry click', 
   assert.equal(f.record.state, 'playing');
   assert.equal(f.controls.mode, 'free');
   assert.equal(f.record.enters.length, 1);
-  assert.deepEqual(f.record.pending, [true, false]);
   assert.equal(f.record.fires, 0);
 });
 
@@ -275,7 +272,7 @@ test('free look ignores unrelated document targets', t => {
   assert.deepEqual(f.record.moves, [[5, 7]]);
 });
 
-test('free look and left firing work together; release and cancellation clear firing', t => {
+test('free look and left firing work together; a cancelled pointer reanchors the mouse', t => {
   const f = fixture(t);
   f.canvas.emit('mousedown', { button: 0 });
   assert.equal(f.record.fires, 0);
@@ -287,12 +284,10 @@ test('free look and left firing work together; release and cancellation clear fi
   f.doc.emit('mousemove', { target: f.canvas, buttons: 1, clientX: 512, clientY: 293 });
   assert.deepEqual(f.record.moves, [[12, -7]]);
   f.doc.emit('mouseup', { button: 0, buttons: 0 });
-  assert.equal(f.record.held, false);
   f.doc.emit('mousemove', { target: f.canvas, buttons: 0, clientX: 514, clientY: 298 });
   assert.deepEqual(f.record.moves, [[12, -7], [2, 5]]);
   f.canvas.emit('mousedown', { button: 0 });
   f.doc.emit('pointercancel');
-  assert.equal(f.record.held, false);
   f.doc.emit('mousemove', { target: f.canvas, clientX: 800, clientY: 500 });
   assert.equal(f.record.moves.length, 2);
 });
@@ -478,19 +473,17 @@ test('fire callback receives the original mouse event for compatible consumers',
   assert.equal(f.record.fireEvents[0].target, f.canvas);
 });
 
-test('a refused lock keeps the cursor visible and the next click retries capture', async t => {
+test('the next click after a refused lock retries capture', async t => {
   let calls = 0;
   const f = fixture(t, { request: ({ canvas, doc }) => {
     calls++;
     if (calls === 1) return Promise.reject(Object.assign(new Error('exited the lock too recently'), { name: 'SecurityError' }));
     doc.pointerLockElement = canvas; doc.emit('pointerlockchange'); return Promise.resolve();
   } });
-  f.canvas.style = { cursor: 'none' };
   f.controls.start();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(f.controls.mode, 'free');
   assert.equal(f.record.state, 'playing');
-  assert.equal(f.canvas.style.cursor, 'default', 'an uncaptured cursor stays visible');
   f.canvas.emit('mousedown', { button: 0, clientX: 500, clientY: 300 });
   assert.equal(f.requests, 2);
   assert.equal(f.controls.mode, 'locked');

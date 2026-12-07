@@ -41,10 +41,12 @@ export function createThirdPersonCamera({ entry, config, input, castSegment, cas
   let distance = THREE.MathUtils.clamp(options.distance, options.minDistance, options.maxDistance);
   let enabled = false, active = false, suspended = false;
   const mmo = options.controlMode === "mmo";
+  const leave = () => { active = false; canvas.style.cursor = cursor; };
   const mouseOptions = { canvas, doc, win: doc.defaultView, input, lockPointer: config.lockPointer !== false,
     getState: () => active ? "playing" : enabled ? "paused" : "ready",
-    enter: () => { active = true; canvas.style.cursor = mmo ? "default" : "none"; canvas.focus({ preventScroll: true }); },
-    pause: () => { active = false; canvas.style.cursor = cursor; },
+    // Without capture the real cursor can leave the canvas, so keep it visible.
+    enter: mode => { active = true; canvas.style.cursor = mode === "locked" ? "none" : "default"; canvas.focus({ preventScroll: true }); },
+    pause: leave,
     turn: () => { heading = yaw; },
     look: (dx, dy, turnCharacter) => {
       yaw -= dx * options.sensitivity;
@@ -53,7 +55,7 @@ export function createThirdPersonCamera({ entry, config, input, castSegment, cas
       pitch = THREE.MathUtils.clamp(pitch + dy * options.sensitivity, -1.3, 1.45);
       controller.updateCamera();
     },
-    fire: event => { if (active) config.onAttack?.(event); }, release: () => {},
+    fire: event => { if (active) config.onAttack?.(event); },
     select: event => {
       if (!config.onSelect) return;
       const rect = canvas.getBoundingClientRect();
@@ -86,9 +88,9 @@ export function createThirdPersonCamera({ entry, config, input, castSegment, cas
       suspended = false; enabled = true; controller.updateCamera(); mouse.start();
     },
     // Cancelling fallback look has no capture-loss event, so end the round here.
-    pause() { suspended = true; mouse.cancel(); active = false; canvas.style.cursor = cursor; },
+    pause() { suspended = true; mouse.cancel(); leave(); },
     resume() { controller.start(); },
-    stop() { suspended = false; enabled = active = false; mouse.cancel(); canvas.style.cursor = cursor; },
+    stop() { suspended = false; enabled = false; leave(); mouse.cancel(); },
     updateInput(dt) {
       mouse.update(dt);
       if (mmo && active && !(options.keyboardLayout === "classic" && mouse.turning)) {

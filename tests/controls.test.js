@@ -619,6 +619,7 @@ for (const view of ["third", "first"]) test(`${view}-person held keys survive ca
   player.start();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(player.active, true); assert.equal(player.locked, false);
+  assert.equal(browser.canvas.style.cursor, "default", "an uncaptured cursor stays visible");
   advance(world, .5);
   key("ShiftLeft"); key("KeyS");
   assert.ok(speed() > 7, "runs before capture");
