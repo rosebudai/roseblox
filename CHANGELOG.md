@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Character controls: players and NPCs walk normally on kinematic bodies, whether still, moved with `moveTo`, descending, sloped or turning. Rapier's controller swapped the character's motion into a kinematic floor for the floor's own, which stalled walking on it and left riders airborne on a descending one; a rider now moves with the floor and is set back down on it after each step.
 - Character controls: passing the same (skinned) glTF to several `addNpc`/`addPlayer` calls gives each actor its own clone with rebound skeleton and clips instead of throwing.
 - Character controls: cloned vectors and `castRay` `point`/`normal` read as `v[0]`, `v[1]`, `v[2]` like other engine vectors.
+- Character controls: `addPlayer` passes on a caller's `lockPointer`, which it used to ignore, in third and first person. With `lockPointer: false` the cursor stays visible, and the view stops edge turning when the cursor leaves the canvas.
 - RPG template: walk/idle clips follow body velocity, so they no longer flicker or restart above 60 Hz.
 - RPG template: resuming no longer reloads audio, so music keeps playing.
 - RPG template: a round no longer pauses while mouse capture is still being granted.

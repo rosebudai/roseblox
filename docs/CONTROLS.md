@@ -54,6 +54,10 @@ Options: `speed` (5), `runSpeed` (8), `jumpSpeed` (6.25, 0 disables jumping and 
 button), `radius` (.35), `facing` ('movement' turns the hero toward travel; 'camera'
 keeps it facing the view, for shooters), `distance`/`minDistance`/`maxDistance` (third
 person), `yaw`/`pitch`, `sensitivity`, `onAttack(event)` (left click while captured).
+`lockPointer: false` never captures the mouse: the cursor stays visible and free to click
+your HTML, moving it over the canvas still looks around (with edge turning), leaving the
+canvas does not pause, and left clicks on the canvas still call `onAttack`. Leave it unset
+otherwise: the mouse is captured on desktop and not on touch-only devices.
 
 Player: `start()`, `stop()`, `pause()`, `resume()`, `jump()`, `teleport([x,y,z])` (feet),
 `setMoveSpeed(walk, run)`, `setVelocity([x,y,z])`, `setAction(name, down)` for

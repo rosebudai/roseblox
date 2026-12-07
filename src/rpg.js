@@ -111,9 +111,10 @@ export async function createRpgWorld({ playerDefaults = {}, ...options } = {}) {
     if (!Array.isArray(touchButtons)) throw new Error("touchButtons must be an array.");
     // Touchscreens get an overlay driving the same player. Pointer lock is still requested when a
     // mouse is present (touch laptops); phones skip it rather than wait for the request to fail.
+    // A caller's own lockPointer wins.
     const win = controls.canvas?.ownerDocument?.defaultView;
     const useTouch = touch === "auto" ? touchAvailable(win) : touch;
-    const lockPointer = !useTouch || finePointer(win);
+    const lockPointer = controls.lockPointer ?? (!useTouch || finePointer(win));
     const jumpSpeed = controls.jumpSpeed ?? RPG_MOVEMENT_DEFAULTS.jumpSpeed;
     const { spawn, visual } = prepareActor(model, feet, height, radius, modelYaw);
     let body;

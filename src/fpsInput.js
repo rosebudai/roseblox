@@ -39,8 +39,8 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     const wasPending = pending;
     clearPending(); setMode(next);
     if (wasPending) { clearInput(); enter(next); }
-    // Without capture the real cursor can leave the canvas (which pauses), so keep it visible.
-    if (next === 'free' && lockPointer && canvas.style) canvas.style.cursor = 'default';
+    // Without capture the real cursor can leave the canvas, so keep it visible.
+    if (next === 'free' && canvas.style) canvas.style.cursor = 'default';
   }
   // A click is a fresh gesture: retry capture when an earlier request was refused
   // (browsers refuse a new lock for about a second after Escape releases one).
@@ -115,7 +115,10 @@ export function createPointerControls({canvas, getState, enter, pause, look,
   let touchPointer = false;
   for (const name of ['pointerdown', 'pointermove']) listen(doc, name, event => { touchPointer = event.pointerType === 'touch' || event.pointerType === 'pen'; });
   listen(canvas, 'mouseleave', event => {
-    if (mode !== 'free' || !lockPointer || touchPointer || event.sourceCapabilities?.firesTouchEvents) return;
+    if (mode !== 'free') return;
+    // With capture turned off the cursor is free to leave, so play goes on; only edge turning stops.
+    if (!lockPointer) { lastX = lastY = null; edgeX = 0; return; }
+    if (touchPointer || event.sourceCapabilities?.firesTouchEvents) return;
     // The touch overlay sits over the canvas; moving onto it is not leaving the game.
     if (!event.relatedTarget?.closest?.('[data-roseblox-touch]')) requestPause();
   });
