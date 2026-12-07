@@ -44,7 +44,8 @@ renderer.setAnimationLoop(time => {
   Jump and these buttons stack up from the bottom-right corner (about 100px wide and 90px
   per button, `z-index: 50`), so keep HUD buttons such as pause or mute out of that corner;
   top corners are free. Touches on your own buttons and links go to them, not the controls.
-- Escape, window blur and hidden tabs pause. Show pause UI when `player.active` is false
+- Escape, window blur and hidden tabs pause. Moving an uncaptured mouse off the canvas or onto
+  your HTML stops the camera turning but does not pause. Show pause UI when `player.active` is false
   and call `player.start()` from a button to resume. On touch, add a visible pause button
   in a top corner that calls `player.pause()`.
 - For dialogue, menus and cutscenes call `player.pause()`, then `player.resume()` (or
@@ -55,9 +56,8 @@ button), `radius` (.35), `facing` ('movement' turns the hero toward travel; 'cam
 keeps it facing the view, for shooters), `distance`/`minDistance`/`maxDistance` (third
 person), `yaw`/`pitch`, `sensitivity`, `onAttack(event)` (left click while captured).
 `lockPointer: false` never captures the mouse: the cursor stays visible and free to click
-your HTML, moving it over the canvas still looks around (with edge turning), leaving the
-canvas does not pause, and left clicks on the canvas still call `onAttack`. Leave it unset
-otherwise: the mouse is captured on desktop and not on touch-only devices.
+your HTML, moving it over the canvas still looks around (with edge turning), and left
+clicks on the canvas still call `onAttack`. Leave it unset otherwise: the mouse is captured on desktop and not on touch-only devices.
 
 Player: `start()`, `stop()`, `pause()`, `resume()`, `jump()`, `teleport([x,y,z])` (feet),
 `setMoveSpeed(walk, run)`, `setVelocity([x,y,z])`, `setAction(name, down)` for

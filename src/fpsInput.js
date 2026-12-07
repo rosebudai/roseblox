@@ -109,18 +109,8 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     if (event.button === 0) fire(event);
     retryLock();
   });
-  // A tap on the game's own HTML sends compatibility mouse events, including a mouseleave;
-  // only a real mouse leaving pauses, and touch-only play has no mouse to leave.
-  let touchPointer = false;
-  for (const name of ['pointerdown', 'pointermove']) listen(doc, name, event => { touchPointer = event.pointerType === 'touch' || event.pointerType === 'pen'; });
-  listen(canvas, 'mouseleave', event => {
-    if (mode !== 'free') return;
-    // With capture turned off the cursor is free to leave, so play goes on; only edge turning stops.
-    if (!lockPointer) { lastX = lastY = null; edgeX = 0; return; }
-    if (touchPointer || event.sourceCapabilities?.firesTouchEvents) return;
-    // The touch overlay sits over the canvas; moving onto it is not leaving the game.
-    if (!event.relatedTarget?.closest?.('[data-roseblox-touch]')) requestPause();
-  });
+  // Leaving the canvas, or moving onto the game's own HTML, stops look and edge turning, never play.
+  listen(canvas, 'mouseleave', clearLook);
   // A cancelled pointer ends only this controller's look tracking, never held
   // movement from keys, the touch stick or touch buttons.
   listen(doc, 'pointercancel', () => { lastX = lastY = null; edgeX = 0; });

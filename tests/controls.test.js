@@ -561,19 +561,22 @@ test("an unrelated pointercancel or a teleport keeps held stick and button input
   assert.ok(player.velocity.x > 7, `teleport clears motion, not held input (${player.velocity.x})`);
 });
 
-test("in free mouse look only a real mouse leaving the canvas pauses, not a tap on the game's own buttons", async t => {
+for (const view of ["third", "first"]) test(`${view}-person play goes on when an uncaptured mouse leaves the canvas; Escape, blur and a hidden page still pause`, async t => {
   const world = await fixture(t), browser = surface(false);
-  const player = await world.addPlayer({ ...browser, model: hero() });
+  const player = await world.addPlayer({ ...browser, model: hero(), view });
+  const walked = () => { const from = player.position.clone(); advance(world, .5); return player.position.distanceTo(from); };
   player.start(); assert.equal(player.active, true, "no pointer lock API: free mouse look");
-  const pointer = (type, pointerType) => browser.doc.dispatchEvent(Object.assign(new Event(type), { pointerType }));
-  pointer("pointerdown", "touch");
+  advance(world, .3);
+  browser.win.dispatchEvent(Object.assign(new Event("keydown"), { code: "KeyS" }));
   browser.canvas.dispatchEvent(new Event("mouseleave"));
-  assert.equal(player.active, true, "a tap's compatibility mouseleave");
-  browser.canvas.dispatchEvent(Object.assign(new Event("mouseleave"), { sourceCapabilities: { firesTouchEvents: true } }));
-  assert.equal(player.active, true, "a mouseleave marked as coming from touch");
-  pointer("pointermove", "mouse");
-  browser.canvas.dispatchEvent(new Event("mouseleave"));
-  assert.equal(player.active, false, "a real mouse leaving");
+  assert.equal(player.active, true);
+  assert.ok(walked() > 2, "held keys keep walking");
+  browser.doc.dispatchEvent(Object.assign(new Event("keydown"), { code: "Escape" }));
+  assert.equal(player.active, false, "Escape");
+  player.start(); browser.win.dispatchEvent(new Event("blur"));
+  assert.equal(player.active, false, "window blur");
+  player.start(); browser.doc.hidden = true; browser.doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(player.active, false, "hidden page");
 });
 
 for (const view of ["third", "first"]) test(`${view}-person lockPointer: false leaves the cursor free and visible; omitted, the mouse is captured`, async t => {
@@ -646,17 +649,6 @@ for (const view of ["third", "first"]) test(`${view}-person capture on a touch-o
   assert.equal(await start({}), 0);
   assert.equal(await start({ lockPointer: undefined }), 0);
   assert.equal(await start({ lockPointer: true }), 1);
-});
-
-test("touch-only play never pauses on mouseleave", async t => {
-  const world = await fixture(t), browser = surface(true);
-  const node = () => ({ style: {}, dataset: {}, append() {}, addEventListener() {}, remove() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) });
-  browser.doc.createElement = node; browser.doc.body = node();
-  const player = await world.addPlayer({ ...browser, model: hero(), touch: true });
-  player.start(); assert.equal(player.active, true);
-  browser.canvas.dispatchEvent(new Event("mouseleave"));
-  assert.equal(player.active, true);
-  player.remove();
 });
 
 test("a touch player can be removed after world.dispose(), and the reverse", async () => {
