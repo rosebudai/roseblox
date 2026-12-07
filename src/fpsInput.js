@@ -29,9 +29,11 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     clearTimeout(timer); timer = undefined;
     pending = false; pendingChanged(false);
   };
-  const clearInput = () => { lastX = lastY = null; edgeX = 0; resetInput(); };
+  const clearLook = () => { lastX = lastY = null; edgeX = 0; };
+  const clearInput = () => { clearLook(); resetInput(); };
+  // Capture can be granted during play, so a mode change alone keeps held keys.
   function setMode(next) {
-    if (mode !== next) clearInput();
+    if (mode !== next) clearLook();
     mode = next; modeChanged(mode);
   }
   function activate(next, token) {

@@ -610,6 +610,28 @@ for (const view of ["third", "first"]) test(`${view}-person lockPointer: false l
   assert.equal(captured.requests(), 1); assert.equal(other.locked, true); assert.equal(captured.canvas.style.cursor, "none");
 });
 
+for (const view of ["third", "first"]) test(`${view}-person held keys survive capture granted during play; losing capture clears them`, async t => {
+  const world = await fixture(t), browser = surface(true), grant = browser.canvas.requestPointerLock;
+  const key = code => browser.win.dispatchEvent(Object.assign(new Event("keydown"), { code }));
+  const speed = () => { const from = player.position.clone(); advance(world, .5); return player.position.distanceTo(from) * 2; };
+  browser.canvas.requestPointerLock = () => Promise.reject(new Error("refused"));
+  const player = await world.addPlayer({ ...browser, model: hero(), view, speed: 5, runSpeed: 8 });
+  player.start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(player.active, true); assert.equal(player.locked, false);
+  advance(world, .5);
+  key("ShiftLeft"); key("KeyS");
+  assert.ok(speed() > 7, "runs before capture");
+  browser.canvas.requestPointerLock = grant;
+  browser.canvas.dispatchEvent(Object.assign(new Event("mousedown"), { button: 0 }));
+  assert.equal(player.locked, true);
+  assert.ok(speed() > 7, "still runs after capture, without any key repeat");
+  browser.doc.exitPointerLock();
+  assert.equal(player.active, false);
+  player.start(); assert.equal(player.active, true);
+  assert.ok(speed() < .1, "keys held before the pause do not move the resumed player");
+});
+
 for (const view of ["third", "first"]) test(`${view}-person capture on a touch-only device is off unless lockPointer asks for it`, async t => {
   const world = await fixture(t);
   const start = async config => {
