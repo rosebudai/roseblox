@@ -304,23 +304,30 @@ test('locked aim uses relative motion; fallback ignores unrelated mouse movement
   assert.equal(f.record.moves.length, 1);
 });
 
-test('leaving the canvas pauses free look, clears firing, and resume reanchors the mouse', t => {
+test('leaving the canvas keeps play and held input; coming back reanchors the mouse', t => {
   const f = fixture(t);
   f.controls.start();
   f.doc.emit('mousemove', { target: f.canvas, clientX: 400, clientY: 200 });
   f.doc.emit('mousemove', { target: f.canvas, clientX: 420, clientY: 210 });
   f.canvas.emit('mousedown', { button: 0 });
   f.canvas.emit('mouseleave');
-  assert.equal(f.record.state, 'paused');
-  assert.equal(f.record.held, false);
-  f.doc.emit('mousemove', { target: f.canvas, clientX: 900, clientY: 500 });
-  assert.equal(f.record.moves.length, 1);
-  f.controls.start();
+  assert.equal(f.record.state, 'playing');
+  assert.equal(f.record.pauses, 0);
+  assert.equal(f.record.held, true);
+  f.doc.emit('mousemove', { target: f.doc, clientX: 900, clientY: 500 });
   f.doc.emit('mousemove', { target: f.canvas, clientX: 600, clientY: 300 });
-  assert.equal(f.record.moves.length, 1);
+  assert.equal(f.record.moves.length, 1, 'no camera jump');
   f.doc.emit('mousemove', { target: f.canvas, clientX: 610, clientY: 295 });
   assert.deepEqual(f.record.moves, [[20, 10], [10, -5]]);
-  assert.equal(f.record.resets, 1);
+});
+
+test('leaving the canvas while capture is pending does not cancel the start', t => {
+  const f = fixture(t, { request: () => undefined });
+  f.controls.start();
+  f.canvas.emit('mouseleave');
+  f.acquire();
+  assert.equal(f.record.state, 'playing');
+  assert.equal(f.controls.mode, 'locked');
 });
 
 test('canvas leave does not interrupt genuine native capture', t => {
@@ -371,12 +378,12 @@ test('edge turning stops at center, when paused, and after cancellation/resume',
   assert.equal(f.record.moves.length, centeredCount);
   f.doc.emit('mousemove', { target: f.canvas, clientX: 1100, clientY: 300 });
   f.canvas.emit('mouseleave');
-  const pausedCount = f.record.moves.length;
+  const leftCount = f.record.moves.length;
   f.controls.update(.05);
-  assert.equal(f.record.moves.length, pausedCount);
+  assert.equal(f.record.moves.length, leftCount);
   f.controls.start();
   f.controls.update(.05);
-  assert.equal(f.record.moves.length, pausedCount);
+  assert.equal(f.record.moves.length, leftCount);
   assert.equal(f.record.state, 'playing');
 });
 
