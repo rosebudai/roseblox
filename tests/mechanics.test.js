@@ -165,7 +165,6 @@ const COMMANDS = {
   setVelocity: [[5, 0, 0]], moveTo: [[9, 9, 9]], setRotation: [[0, 1, 0, 0]], teleport: [[9, 9, 9]],
   setMotion: [[1, 2, 3]], faceDirection: [[1, 0, 0]], jump: [],
   start: [], stop: [], pause: [], resume: [], setAction: ["forward", true], setAxis: [1, 0], look: [10, 10], setMoveSpeed: [1],
-  setControls: [{ throttle: 1 }], reset: [[9, 9, 9], 1],
 };
 const HANDLES = {
   "dynamic body": m => m.addBody({ type: "dynamic", position: [0, 6, 0] }),
@@ -173,7 +172,6 @@ const HANDLES = {
   character: m => m.addCharacter({ position: [0, 1, 0], velocity: [0, 0, -2] }),
   "first-person player": m => m.addFpsPlayer({ ...surface(), position: [0, 1, 0] }),
   "third-person player": m => m.addThirdPersonPlayer({ ...surface(), position: [0, 1, 0] }),
-  vehicle: m => m.addArcadeVehicle({ position: [0, 1, 0] }),
 };
 const methods = handle => Object.keys(handle).filter(name => typeof handle[name] === "function" && !["remove", "bindObject"].includes(name));
 function reads(handle) {
@@ -183,7 +181,7 @@ function reads(handle) {
 }
 for (const [kind, create] of Object.entries(HANDLES)) for (const end of ["remove", "dispose"]) test(`every call on a ${kind} is safe after ${end}(): reads keep their last value, commands return false`, async t => {
   const m = await fixture(t), handle = await create(m);
-  handle.start?.(); handle.setControls?.({ throttle: 1 }); handle.setAction?.("forward", true);
+  handle.start?.(); handle.setAction?.("forward", true);
   advance(m, .5);
   let checked = 0;
   // In the middle of a frame, as a game does when an enemy is hit.
@@ -205,9 +203,9 @@ test("a bad value during play warns once and changes nothing", async t => {
   const m = await fixture(t), warnings = [], browser = surface();
   t.mock.method(console, "warn", message => warnings.push(message));
   const crate = m.addBody({ type: "dynamic", position: [0, 6, 5] }), lift = m.addBody({ type: "kinematic", position: [5, 2, 0] });
-  const player = await m.addFpsPlayer({ ...browser, position: [0, 1, 0] }), car = await m.addArcadeVehicle({ position: [-9, 1, 0] });
-  player.start(); car.start(); advance(m, .5);
-  const bad = [NaN, 0, 0], handles = [crate, lift, player, car];
+  const player = await m.addFpsPlayer({ ...browser, position: [0, 1, 0] });
+  player.start(); advance(m, .5);
+  const bad = [NaN, 0, 0], handles = [crate, lift, player];
   const state = () => [...handles.map(reads), browser.camera.quaternion.toArray()];
   const before = state();
   for (const [name, call, ignored = false] of [
@@ -222,9 +220,6 @@ test("a bad value during play warns once and changes nothing", async t => {
     ["setAxis", () => player.setAxis(NaN, 0)],
     ["look", () => player.look(NaN, 0)],
     ["setMoveSpeed", () => player.setMoveSpeed(1, -1)],
-    ["setControls", () => car.setControls({ throttle: NaN })],
-    ["reset", () => car.reset([0, 1, 9], NaN)],
-    ["reset", () => car.reset(bad, 1)],
     ["castRay", () => m.castRay(bad, [0, -1, 0]), null],
     ["castRay", () => m.castRay([0, 5, 0], [0, -1, 0], { maxDistance: NaN }), null],
     ["castSegment", () => m.castSegment(bad, [0, 0, 0]), null],
@@ -233,7 +228,6 @@ test("a bad value during play warns once and changes nothing", async t => {
     assert.equal(call(), ignored, name); assert.equal(call(), ignored, name);
     assert.equal(warnings.length, 1, `${name} warns once`); assert.match(warnings[0], new RegExp(`${name} was ignored`));
   }
-  assert.equal(car.setControls(null), undefined, "null controls are no controls");
   assert.deepEqual(state(), before);
   player.setAction("forward", true); const from = player.position; advance(m, 1);
   assert.ok(Math.abs(from.z - player.position.z - 5) < .2, "the walking speed is unchanged");

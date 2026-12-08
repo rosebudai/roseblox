@@ -1,6 +1,6 @@
 # Three.js mechanics adapter
 
-Use normal Three.js scene, renderer, assets, lighting, UI and game rules. Import `createMechanics` from `./rosie/roseblox.js`. This module exports only `createMechanics`; it creates no scene, renderer, art or HUD. Keep the project's Three.js importmap. Rapier loads automatically. World +Y is up, -Z is forward, lengths are metres and times seconds.
+Use normal Three.js scene, renderer, assets, lighting, UI and game rules. `createMechanics` in `src/mechanics.js` is the layer under both shipped bundles; neither exports it to games. It creates no scene, renderer, art or HUD. Keep the project's Three.js importmap. Rapier loads automatically. World +Y is up, -Z is forward, lengths are metres and times seconds.
 
 ## Integration and clock
 
@@ -30,7 +30,7 @@ For a moving visible object: `const unbind = body.bindObject(meshOrGroup)`. Bind
 
 Handles expose `id`, mutable `data`, `removed`, and snapshot getters `position` (Three.Vector3), `quaternion` (Three.Quaternion), `grounded`. Getter snapshots are read-only inputs: changing them does not move the body. After `remove()`, or once the world is disposed, getters keep their last value (a player reads inactive) and commands do nothing and return false; only `bindObject` throws. A bad value during play (NaN, a wrong-size array, a zero quaternion, a negative speed) is ignored with one console warning; setup calls throw on one. `body.teleport([x,y,z])` moves immediately, resets velocity and interpolation; character teleports apply their spawn clearance. `body.setRotation([x,y,z,w])` sets a quaternion. `body.setVelocity([x,y,z])` drives a dynamic body or character in metres/second. `body.moveTo([x,y,z],quaternion?)` moves a kinematic prop on the next step; use it for doors/platforms, not characters. Do not write a bound mesh root position every frame.
 
-For an authored curved road, sloped terrain or rotated level mesh, use `mechanics.addStaticMesh(mesh,{surfaceUp:[0,1,0],data:{road:true}})` after its transform is final. It snapshots the mesh's triangles with parent transforms and scale, preserving the visible surface height. Use `surfaceUp:[0,1,0]` for open roads/terrain so double-sided art with downward triangles still supports vehicles from above. Omit it for closed meshes with outward winding. Keep the authored geometry; do not flatten roads into primitive tracks for the controller. Supply a simplified collision mesh for detailed scenery. Each call takes one static Mesh (indexed or nonindexed); animated/skinned/instanced meshes and partial draw ranges need a separate collision proxy. The returned fixed body has no visual binding. Later mesh edits require removing/recreating its collider. Normal box colliders remain suitable for simple walls.
+For an authored curved road, sloped terrain or rotated level mesh, use `mechanics.addStaticMesh(mesh,{surfaceUp:[0,1,0],data:{road:true}})` after its transform is final. It snapshots the mesh's triangles with parent transforms and scale, preserving the visible surface height. Use `surfaceUp:[0,1,0]` for open roads/terrain so double-sided art with downward triangles still supports characters from above. Omit it for closed meshes with outward winding. Keep the authored geometry; do not flatten roads into primitive tracks for the controller. Supply a simplified collision mesh for detailed scenery. Each call takes one static Mesh (indexed or nonindexed); animated/skinned/instanced meshes and partial draw ranges need a separate collision proxy. The returned fixed body has no visual binding. Later mesh edits require removing/recreating its collider. Normal box colliders remain suitable for simple walls.
 
 ## On-foot players and NPCs
 
@@ -43,24 +43,6 @@ For third-person RPGs, use `await mechanics.addThirdPersonPlayer({camera,canvas,
 Bind your hero root with `player.bindObject(heroRoot)`. The root faces camera-forward by default; `facing:'movement'` instead turns it only while moving. The default root forward axis is -Z; set `forwardAxis:'+Z'` for a +Z-facing asset. Correct any remaining model-axis offset on its child and place its feet at child Y=`-(height/2+radius)`. The camera retracts at world colliders and retains orbit on resume. `player.setMoveSpeed(walk,run=walk)` adjusts locomotion for stamina, blocking or a temporary dash without taking over gravity/input. Leave camera pose and player locomotion to this controller; combat, animation, inventory and quests stay in game code.
 
 `mechanics.addCharacter({position,radius:.35,height:1.1,velocity:[0,0,0],jumpSpeed:7})` creates a generic capsule with the same grounded collision/gravity motor and no input/camera/AI. Supply world-space horizontal desired velocity with `setVelocity`, usually from `beforeStep`; set zero to stop walking. `character.jump()` queues one grounded jump and returns false while airborne or with `jumpSpeed:0`. Gravity remains engine-owned; do not implement jumping by repeatedly setting Y velocity. Routes and AI remain game code. Set `autoFaceMovement:true` to align the bound root with horizontal velocity; the default is false. `forwardAxis:'+Z'` (default) or `'-Z'` defines its local front. `character.faceDirection([x,y,z])` sets horizontal facing through the physics body; a zero direction retains heading. `spawnClearance` optionally overrides the small default spawn/reset offset; it does not rescue a body embedded deeply in geometry.
-
-## Arcade racing
-
-```js
-const car = await mechanics.addArcadeVehicle({canvas, camera, position:[0,1,8], heading:0});
-car.bindObject(carRoot); // Root origin is the chassis center; art is a child.
-startButton.onclick = () => car.start();
-// In the game's existing RAF, before rendering:
-mechanics.advance(dt, {paused: !car.active, afterStep: updateRaceRules});
-```
-
-W/Up accelerates, S/Down brakes then reverses, A/D or arrows steer, Space drifts, R resets to the initial spawn, Escape pauses. Canvas click resumes; window blur pauses. Mouse lock is unnecessary. `start()` enables controls, `stop()` ends driving, `active` gates gameplay, and `enabled` remains true while waiting to resume. `reset(position?,heading?)` teleports, clears velocity/input and snaps the camera; supply `onReset:()=>car.reset(checkpointPosition,checkpointHeading)` to use that recovery on R too. Heading is yaw in radians, with zero facing world -Z.
-
-The dynamic box stays upright, uses continuous collision detection, retains gravity/airborne momentum and computes drive from actual physics velocity. `speed` is signed metres/second and `grounded` reports road contact from four probes. Chassis `size` defaults to `[1.8,.8,3.6]`. Optional tuning: `maxSpeed:32, reverseSpeed:10, acceleration:16, braking:28, coast:2, steerRate:1.8, grip:9, driftGrip:1.8`. This supports flat tracks and gentle ramps; wheel suspension, banking and rollovers require specialized physics.
-
-The optional camera trails the interpolated chassis, retracts against collider segments and uses `cameraDistance:7, cameraHeight:3.5, lookAhead:4`. Keep it at the scene root and let the controller own its pose. Omit `camera` to author a different camera. Omit `canvas` for AI/analog-only vehicles. `setControls({throttle,steer,brake,handbrake})` replaces the analog sample; throttle/steer range -1..1, brake 0..1, positive steering is right. Unspecified fields reset to zero. Call `start()` for AI vehicles too. Pause, stop, reset and focus loss clear held controls.
-
-Author car models, wheel animations, tracks, checkpoint sensors, lap rules, opponents, sound and HUD in the game. The controller supplies no visual meshes or asset policy. Put a feet-normalized car model at child Y=`-size[1]/2`; correct its front to local -Z and scale it to the chassis on that child. Keep procedural details and generated model subjects appropriate to the game's art direction.
 
 ## Hits, line of sight and contacts
 

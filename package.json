@@ -4,8 +4,6 @@
   "description": "Physics, character controls and an RPG template for browser 3D games.",
   "type": "module",
   "exports": {
-    "./mechanics": "./src/mechanics.js",
-    "./rpg": "./src/rpg.js",
     "./rpg-template": "./src/rpgTemplate.js",
     "./controls": "./src/controls.js",
     "./package.json": "./package.json"

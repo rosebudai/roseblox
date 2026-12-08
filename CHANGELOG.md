@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** the full engine: the package's main entry, `./visuals` and `./src/*` exports, `createGame`, `createEngine`, `engine`, `CoreComponents`, `createHud`, `createVoxelKit` and `createViewModels`, with their guide, examples, benchmarks and build outputs (`roseblox.js`, `roseblox-game-engine.js`, `visuals.js`). Unreleased entries above and below about those APIs never shipped. The character controls and the RPG template are unchanged. Version 0.0.2 on npm is unaffected.
 - The `miniplex` and `camera-controls` peer dependencies.
+- **Breaking:** the arcade vehicle (`addArcadeVehicle`), which neither shipped bundle exposed, and the `./mechanics` and `./rpg` exports with their build outputs.
 
 ### Fixed
 
