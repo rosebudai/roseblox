@@ -67,7 +67,7 @@ export function createThirdPersonCamera({ entry, config, input, castSegment, cas
       config.onSelect({ event, ray: ray.ray, hit });
     },
     resetInput: () => { input.reset(); entry.jumpRequested = false; },
-    modeChanged: mode => { canvas.dataset.aimMode = mode; },
+    modeChanged: mode => { canvas.dataset.aimMode = mode; if (active) canvas.style.cursor = mode === "locked" ? "none" : "default"; },
   };
   const mouse = mmo ? createRpgControls(mouseOptions) : createPointerControls(mouseOptions);
   const controller = {

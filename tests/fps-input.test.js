@@ -26,7 +26,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function fixture(t, { request, timeoutMs = 40, surface } = {}) {
+function fixture(t, { request, surface } = {}) {
   const canvas = surface?.canvas ?? new FakeTarget();
   const doc = surface?.doc ?? new FakeTarget();
   const win = surface?.win ?? new FakeTarget();
@@ -43,7 +43,7 @@ function fixture(t, { request, timeoutMs = 40, surface } = {}) {
   doc.exitPointerLock = () => { record.exits++; doc.pointerLockElement = null; };
   canvas.setPointerCapture = id => record.captures.push(id);
   if (request) canvas.requestPointerLock = () => { requests++; return request({ canvas, doc }); };
-  const controls = createPointerControls({ canvas, doc, win, timeoutMs,
+  const controls = createPointerControls({ canvas, doc, win,
     getState: () => record.state,
     enter: mode => {
       record.enters.push({ mode, before: record.state });
@@ -92,34 +92,33 @@ test('rejected request promise enters fallback without an unhandled rejection', 
   assert.equal(f.record.enters.length, 1);
 });
 
-test('event-only pointerlockerror enters fallback once', t => {
+test('event-only refusal leaves play running with a free mouse', t => {
   const f = fixture(t, { request: () => undefined });
   f.controls.start();
-  assert.equal(f.record.state, 'ready');
   f.doc.emit('pointerlockerror');
-  f.doc.emit('pointerlockerror');
+  assert.equal(f.record.state, 'playing');
+  assert.equal(f.controls.mode, 'free');
+  assert.equal(f.record.enters.length, 1);
+  assert.equal(f.record.pauses, 0);
+});
+
+test('play does not wait for a request that is never answered', t => {
+  const f = fixture(t, { request: () => new Promise(() => {}) });
+  f.controls.start();
   assert.equal(f.record.state, 'playing');
   assert.equal(f.controls.mode, 'free');
   assert.equal(f.record.enters.length, 1);
 });
 
-test('silent or indefinitely pending request has bounded fallback', async t => {
-  const f = fixture(t, { request: () => new Promise(() => {}), timeoutMs: 5 });
-  f.controls.start();
-  assert.equal(f.record.state, 'ready');
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(f.record.state, 'playing');
-  assert.equal(f.controls.mode, 'free');
-  assert.equal(f.record.enters.length, 1);
-});
-
-test('event-only asynchronous acquisition enters instead of leaving the menu open', t => {
+test('play begins with start(); capture granted later joins without entering again', t => {
   const f = fixture(t, { request: () => undefined });
   f.controls.start();
-  assert.equal(f.record.state, 'ready');
+  assert.equal(f.record.state, 'playing');
+  f.record.held = true;
   f.acquire();
   assert.equal(f.record.state, 'playing');
   assert.equal(f.controls.mode, 'locked');
+  assert.equal(f.record.held, true);
   assert.equal(f.record.enters.length, 1);
   assert.equal(f.record.fires, 0);
 });
@@ -149,48 +148,51 @@ test('promise resolution with acquired ownership works before a later success ev
   assert.equal(f.record.enters.length, 1);
 });
 
-test('repeated start while pending or already playing does not reset or rerequest', t => {
+test('repeated start while playing does not reset or rerequest', t => {
   const f = fixture(t, { request: () => undefined });
   f.controls.start();
   f.controls.start();
   f.controls.start();
   assert.equal(f.requests, 1);
-  assert.equal(f.record.resets, 0);
+  assert.equal(f.record.resets, 1);
   f.acquire();
   f.controls.start();
   assert.equal(f.requests, 1);
   assert.equal(f.record.resets, 1);
 });
 
-test('cancel ignores a late promise and relinquishes a late native acquisition', async t => {
+test('a pause before the answer relinquishes a late native acquisition and stays paused', async t => {
   const d = deferred();
   const f = fixture(t, { request: () => d.promise });
   f.controls.start();
-  f.controls.cancel();
+  f.doc.emit('keydown', { code: 'Escape' });
   f.acquire();
   d.resolve();
   await Promise.resolve();
-  assert.equal(f.record.state, 'ready');
-  assert.equal(f.record.enters.length, 0);
+  assert.equal(f.record.state, 'paused');
+  assert.equal(f.record.enters.length, 1);
+  assert.equal(f.record.pauses, 1);
   assert.equal(f.doc.pointerLockElement, null);
   assert.equal(f.record.exits, 1);
 });
 
-test('a stale rejected attempt does not activate a newer pending attempt', async t => {
+test('a stale rejected attempt does not disturb a newer one', async t => {
   const old = deferred(), current = deferred();
   let count = 0;
   const f = fixture(t, { request: () => (++count === 1 ? old.promise : current.promise) });
   f.controls.start();
-  f.controls.cancel();
+  f.doc.emit('keydown', { code: 'Escape' });
   f.controls.start();
   old.reject(new Error('old denial'));
   await Promise.resolve();
-  assert.equal(f.record.state, 'ready');
-  assert.equal(f.record.enters.length, 0);
+  assert.equal(f.record.state, 'playing');
+  assert.equal(f.controls.mode, 'free');
   f.acquire();
   current.resolve();
   await Promise.resolve();
-  assert.equal(f.record.enters.length, 1);
+  assert.equal(f.controls.mode, 'locked');
+  assert.equal(f.record.enters.length, 2);
+  assert.equal(f.record.exits, 0);
 });
 
 test('delayed capture after fallback upgrades aim without restarting gameplay', t => {
@@ -233,7 +235,7 @@ test('native capture loss pauses once and clears input', t => {
   assert.equal(f.record.held, false);
 });
 
-test('blur and hidden document pause; pending blur cancels entry', t => {
+test('blur and hidden document pause; a blur before the answer gives up the late capture', t => {
   const f = fixture(t);
   f.controls.start();
   f.win.emit('blur');
@@ -246,7 +248,8 @@ test('blur and hidden document pause; pending blur cancels entry', t => {
   pending.controls.start();
   pending.win.emit('blur');
   pending.acquire();
-  assert.equal(pending.record.enters.length, 0);
+  assert.equal(pending.record.state, 'paused');
+  assert.equal(pending.record.enters.length, 1);
   assert.equal(pending.doc.pointerLockElement, null);
 });
 
@@ -400,13 +403,13 @@ test('edge band scales down for a narrow canvas without turning its center', t =
   assert.equal(f.record.moves.length, before);
 });
 
-test('dispose detaches input and prevents late acquisition from starting a game', t => {
+test('dispose detaches input and ignores a late acquisition', t => {
   const f = fixture(t, { request: () => undefined });
   f.controls.start();
   f.controls.dispose();
   f.doc.emit('pointerlockchange');
   f.canvas.emit('mousedown', { button: 0, pointerId: 1 });
-  assert.equal(f.record.enters.length, 0);
+  assert.equal(f.record.enters.length, 1);
   assert.equal(f.record.fires, 0);
   assert.equal([...f.canvas.listeners.values()].reduce((n, set) => n + set.size, 0), 0);
   assert.equal([...f.doc.listeners.values()].reduce((n, set) => n + set.size, 0), 1);
@@ -420,8 +423,7 @@ test('disposed event-only request relinquishes a delayed native grant', t => {
   f.acquire();
   assert.equal(f.doc.pointerLockElement, null);
   assert.equal(f.record.exits, 1);
-  assert.equal(f.record.enters.length, 0);
-  assert.equal(f.record.state, 'ready');
+  assert.equal(f.record.enters.length, 1);
 });
 
 test('disposed promise request relinquishes a grant even before its change event', async t => {
@@ -434,7 +436,7 @@ test('disposed promise request relinquishes a grant even before its change event
   await Promise.resolve();
   assert.equal(f.doc.pointerLockElement, null);
   assert.equal(f.record.exits, 1);
-  assert.equal(f.record.enters.length, 0);
+  assert.equal(f.record.enters.length, 1);
 });
 
 test('retired controller late promise and document guard leave a replacement owner locked', async t => {
@@ -453,7 +455,7 @@ test('retired controller late promise and document guard leave a replacement own
   assert.equal(replacement.record.state, 'playing');
   assert.equal(replacement.record.enters.length, 1);
   assert.equal(replacement.record.exits, 0);
-  assert.equal(old.record.enters.length, 0);
+  assert.equal(old.record.enters.length, 1);
   // One permanent guard plus the replacement's live acquisition listener.
   assert.equal(replacement.doc.listeners.get('pointerlockchange').size, 2);
 });

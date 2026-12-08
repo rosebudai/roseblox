@@ -45,9 +45,9 @@ renderer.setAnimationLoop(time => {
   per button, `z-index: 50`), so keep HUD buttons such as pause or mute out of that corner;
   top corners are free. Touches on your own buttons and links go to them, not the controls.
 - Escape, window blur and hidden tabs pause. Moving an uncaptured mouse off the canvas or onto
-  your HTML stops the camera turning but does not pause. Show pause UI when `player.active` is false
-  and call `player.start()` from a button to resume. On touch, add a visible pause button
-  in a top corner that calls `player.pause()`.
+  your HTML stops the camera turning but does not pause. Show pause UI while `player.active` is false,
+  hide it while true, and call `player.start()` from a button to resume. On touch, add a visible
+  pause button in a top corner that calls `player.pause()`.
 - For dialogue, menus and cutscenes call `player.pause()`, then `player.resume()` (or
   `player.start()`). Until then a canvas click does not resume play.
 
