@@ -21,22 +21,24 @@ export function createFirstPersonCamera({ camera, canvas, input, onDispose, getP
     camera.position.copy(getPosition()).add(options.eyeOffset);
     camera.rotation.set(pitch, yaw, 0, "YXZ");
   }
+  const leave = () => {
+    playing = false;
+    canvas.style.cursor = saved.cursor;
+  };
   const mouse = createPointerControls({
     canvas,
     lockPointer: options.lockPointer !== false,
     doc: document2,
     win: document2.defaultView,
     getState: () => active() ? "playing" : enabled ? "paused" : "ready",
-    enter: () => {
+    enter: (mode) => {
       playing = true;
-      canvas.style.cursor = "none";
+      // Without capture the real cursor can leave the canvas, so keep it visible.
+      canvas.style.cursor = mode === "locked" ? "none" : "default";
       canvas.focus?.({ preventScroll: true });
       lastUpdate = performance.now();
     },
-    pause: () => {
-      playing = false;
-      canvas.style.cursor = saved.cursor;
-    },
+    pause: leave,
     look: (dx, dy) => {
       yaw -= dx * options.sensitivity;
       pitch = clampPitch(pitch - dy * options.sensitivity);
@@ -47,8 +49,6 @@ export function createFirstPersonCamera({ camera, canvas, input, onDispose, getP
         applyCamera();
         options.onFire?.(event);
       }
-    },
-    release: () => {
     },
     resetInput: () => input.reset(),
     modeChanged: (mode) => {
@@ -95,8 +95,7 @@ export function createFirstPersonCamera({ camera, canvas, input, onDispose, getP
       suspended = true;
       mouse.cancel();
       // Cancelling fallback look has no capture-loss event, so end the round here.
-      playing = false;
-      canvas.style.cursor = saved.cursor;
+      leave();
     },
     resume() {
       if (disposed) return;
@@ -105,9 +104,9 @@ export function createFirstPersonCamera({ camera, canvas, input, onDispose, getP
     stop() {
       if (disposed) return;
       suspended = false;
-      enabled = playing = false;
+      enabled = false;
+      leave();
       mouse.cancel();
-      canvas.style.cursor = saved.cursor;
     },
     update() {
       if (disposed) return;

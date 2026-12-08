@@ -9,7 +9,7 @@ function releaseRetiredLock(doc) {
 }
 // Mouse capture is an enhancement, never a prerequisite for entering the game.
 export function createPointerControls({canvas, getState, enter, pause, look,
-  fire, release, resetInput, modeChanged, pendingChanged = () => {},
+  fire, resetInput, modeChanged,
   doc = document, win = window, timeoutMs = 700, lockPointer = true}) {
   const owner = {};
   pointerOwners.set(canvas, owner); retiredCanvases.delete(canvas);
@@ -27,11 +27,13 @@ export function createPointerControls({canvas, getState, enter, pause, look,
   const locked = () => doc.pointerLockElement === canvas;
   const clearPending = () => {
     clearTimeout(timer); timer = undefined;
-    pending = false; pendingChanged(false);
+    pending = false;
   };
-  const clearInput = () => { lastX = lastY = null; edgeX = 0; resetInput(); };
+  const clearLook = () => { lastX = lastY = null; edgeX = 0; };
+  const clearInput = () => { clearLook(); resetInput(); };
+  // Capture can be granted during play, so a mode change alone keeps held keys.
   function setMode(next) {
-    if (mode !== next) clearInput();
+    if (mode !== next) clearLook();
     mode = next; modeChanged(mode);
   }
   function activate(next, token) {
@@ -39,8 +41,6 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     const wasPending = pending;
     clearPending(); setMode(next);
     if (wasPending) { clearInput(); enter(next); }
-    // Without capture the real cursor can leave the canvas, so keep it visible.
-    if (next === 'free' && canvas.style) canvas.style.cursor = 'default';
   }
   // A click is a fresh gesture: retry capture when an earlier request was refused
   // (browsers refuse a new lock for about a second after Escape releases one).
@@ -64,7 +64,7 @@ export function createPointerControls({canvas, getState, enter, pause, look,
   function start() {
     if (disposed || pending || getState() === 'playing') return;
     const token = ++epoch;
-    wantsLock = true; pending = true; pendingChanged(true); clearInput();
+    wantsLock = true; pending = true; clearInput();
     if (locked()) { activate('locked', token); return; }
     // Touch play has no mouse to capture; its overlay supplies look input.
     if (!lockPointer || typeof canvas.requestPointerLock !== 'function') { fallback(token); return; }
@@ -109,7 +109,6 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     if (event.button === 0) fire(event);
     retryLock();
   });
-  listen(doc, 'mouseup', event => { if (event.button === 0) release(); });
   // A tap on the game's own HTML sends compatibility mouse events, including a mouseleave;
   // only a real mouse leaving pauses, and touch-only play has no mouse to leave.
   let touchPointer = false;
@@ -122,9 +121,9 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     // The touch overlay sits over the canvas; moving onto it is not leaving the game.
     if (!event.relatedTarget?.closest?.('[data-roseblox-touch]')) requestPause();
   });
-  // A cancelled pointer ends only this controller's firing and look tracking, never held
+  // A cancelled pointer ends only this controller's look tracking, never held
   // movement from keys, the touch stick or touch buttons.
-  listen(doc, 'pointercancel', () => { lastX = lastY = null; edgeX = 0; release(); });
+  listen(doc, 'pointercancel', () => { lastX = lastY = null; edgeX = 0; });
   listen(canvas, 'contextmenu', event => event.preventDefault());
   listen(doc, 'keydown', event => {
     if (event.code === 'Escape') { event.preventDefault(); requestPause(); }
