@@ -22,8 +22,8 @@ try{
  const holdKey=async(page,key,ms)=>{await page.keyboard.down(key);await page.waitForTimeout(ms);await page.keyboard.up(key);};
  const lookDir=page=>page.evaluate(()=>{const v=window.fixture.camera.getWorldDirection(new window.fixture.camera.position.constructor());v.y=0;v.normalize();return [v.x,v.z];});
 
- // Walking and looking in the plain garden.
- let page=await open('');
+ // Walking and looking in the plain garden, with capture refused.
+ let page=await open('',()=>{Element.prototype.requestPointerLock=()=>Promise.reject(new DOMException('refused','NotAllowedError'));});
  assert.equal(await page.evaluate(()=>window.fixture.player.visual.visible),false);checks.push('body hidden');
  const eye=await page.evaluate(()=>window.fixture.camera.position.y-window.fixture.player.position.y);
  assert.ok(Math.abs(eye-1.8*.92)<.08,`eye height ${eye}`);checks.push('eye height');
@@ -66,14 +66,15 @@ try{
  await page.screenshot({path:`${output}/first-person-melee.png`});
  await page.close();
 
- // Browsers grant capture asynchronously; a slow grant must not pause the round it is starting.
+ // Browsers grant capture asynchronously; the round plays meanwhile, and a slow grant joins it.
  page=await open('',()=>{
   let owner=null;const changed=()=>document.dispatchEvent(new Event('pointerlockchange'));
   Object.defineProperty(Document.prototype,'pointerLockElement',{configurable:true,get:()=>owner});
   Element.prototype.requestPointerLock=function(){return new Promise(resolve=>setTimeout(()=>{owner=this;changed();resolve();},400));};
   Document.prototype.exitPointerLock=function(){if(owner){owner=null;changed();}};
  });
- assert.equal(await page.evaluate(()=>document.pointerLockElement===window.fixture.renderer.domElement),true);
+ assert.equal(await page.evaluate(()=>window.fixtureState.phase),'playing');
+ await page.waitForFunction(()=>document.pointerLockElement===window.fixture.renderer.domElement);
  assert.equal(await page.evaluate(()=>window.fixtureState.phase),'playing');checks.push('delayed capture grant');
  await page.evaluate(()=>document.exitPointerLock());
  await page.waitForFunction(()=>window.fixtureState.phase==='paused');checks.push('losing capture pauses');

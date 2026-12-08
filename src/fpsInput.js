@@ -10,14 +10,14 @@ function releaseRetiredLock(doc) {
 // Mouse capture is an enhancement, never a prerequisite for entering the game.
 export function createPointerControls({canvas, getState, enter, pause, look,
   fire, resetInput, modeChanged,
-  doc = document, win = window, timeoutMs = 700, lockPointer = true}) {
+  doc = document, win = window, lockPointer = true}) {
   const owner = {};
   pointerOwners.set(canvas, owner); retiredCanvases.delete(canvas);
   if (!guardedDocuments.has(doc)) {
     guardedDocuments.add(doc);
     doc.addEventListener('pointerlockchange', () => releaseRetiredLock(doc));
   }
-  let disposed = false, mode = 'free', pending = false, wantsLock = false, epoch = 0, timer;
+  let disposed = false, mode = 'free', wantsLock = false;
   let lastX = null, lastY = null, edgeX = 0;
   const removers = [];
   const listen = (target, name, handler) => {
@@ -25,10 +25,6 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     removers.push(() => target.removeEventListener(name, handler));
   };
   const locked = () => doc.pointerLockElement === canvas;
-  const clearPending = () => {
-    clearTimeout(timer); timer = undefined;
-    pending = false;
-  };
   const clearLook = () => { lastX = lastY = null; edgeX = 0; };
   const clearInput = () => { clearLook(); resetInput(); };
   // Capture can be granted during play, so a mode change alone keeps held keys.
@@ -36,24 +32,15 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     if (mode !== next) clearLook();
     mode = next; modeChanged(mode);
   }
-  function activate(next, token) {
-    if (token !== epoch || !wantsLock) return;
-    const wasPending = pending;
-    clearPending(); setMode(next);
-    if (wasPending) { clearInput(); enter(next); }
-  }
-  // A click is a fresh gesture: retry capture when an earlier request was refused
-  // (browsers refuse a new lock for about a second after Escape releases one).
-  function retryLock() {
+  // Ask inside a trusted click. Play never waits for the answer: a grant joins through pointerlockchange,
+  // and after a refusal (browsers refuse for about a second after Escape releases a lock) the next click asks again.
+  function requestLock() {
     if (!lockPointer || mode !== 'free' || locked() || typeof canvas.requestPointerLock !== 'function') return;
-    try { canvas.requestPointerLock()?.catch?.(() => {}); } catch {}
-  }
-  function fallback(token) {
-    if (token === epoch && pending) activate('free', token);
+    try { canvas.requestPointerLock()?.then?.(() => releaseRetiredLock(doc), () => {}); } catch {}
   }
   function cancel() {
     if (disposed) return;
-    ++epoch; wantsLock = false; clearPending(); clearInput();
+    wantsLock = false; clearInput();
     if (locked() && pointerOwners.get(canvas) === owner) { try { doc.exitPointerLock?.(); } catch {} }
   }
   function requestPause() {
@@ -62,33 +49,19 @@ export function createPointerControls({canvas, getState, enter, pause, look,
     if (wasPlaying) pause();
   }
   function start() {
-    if (disposed || pending || getState() === 'playing') return;
-    const token = ++epoch;
-    wantsLock = true; pending = true; clearInput();
-    if (locked()) { activate('locked', token); return; }
-    // Touch play has no mouse to capture; its overlay supplies look input.
-    if (!lockPointer || typeof canvas.requestPointerLock !== 'function') { fallback(token); return; }
-    timer = setTimeout(() => fallback(token), timeoutMs);
-    try {
-      // Keep this call inside the original trusted click gesture. Older engines
-      // return undefined and signal success only through pointerlockchange.
-      const result = canvas.requestPointerLock();
-      if (locked()) activate('locked', token);
-      if (result?.then) result.then(() => {
-        if (token === epoch && locked()) activate('locked', token);
-        else releaseRetiredLock(doc);
-      }, error => { if (canvas.dataset) canvas.dataset.pointerLockFailure = `${error?.name}: ${error?.message}`; fallback(token); });
-    } catch (error) { if (canvas.dataset) canvas.dataset.pointerLockFailure = `${error?.name}: ${error?.message}`; fallback(token); }
+    if (disposed || getState() === 'playing') return;
+    wantsLock = true; clearInput();
+    setMode(locked() ? 'locked' : 'free'); enter(mode);
+    requestLock();
   }
   listen(doc, 'pointerlockchange', () => {
     if (locked()) {
-      if (wantsLock && (pending || getState() === 'playing')) activate('locked', epoch);
+      if (wantsLock && getState() === 'playing') setMode('locked');
       else { try { doc.exitPointerLock?.(); } catch {} }
     } else if (mode === 'locked') {
       setMode('free'); requestPause();
     }
   });
-  listen(doc, 'pointerlockerror', () => fallback(epoch));
   listen(doc, 'mousemove', event => {
     if (getState() !== 'playing') return;
     if (mode === 'locked' && locked()) {
@@ -107,7 +80,7 @@ export function createPointerControls({canvas, getState, enter, pause, look,
   listen(canvas, 'mousedown', event => {
     if (getState() !== 'playing') return;
     if (event.button === 0) fire(event);
-    retryLock();
+    requestLock();
   });
   // Leaving the canvas, or moving onto the game's own HTML, stops look and edge turning, never play.
   listen(canvas, 'mouseleave', clearLook);

@@ -53,6 +53,7 @@ export function createFirstPersonCamera({ camera, canvas, input, onDispose, getP
     resetInput: () => input.reset(),
     modeChanged: (mode) => {
       canvas.dataset.aimMode = mode;
+      if (playing) canvas.style.cursor = mode === "locked" ? "none" : "default";
     }
   });
   const controller = {
@@ -76,7 +77,7 @@ export function createFirstPersonCamera({ camera, canvas, input, onDispose, getP
       if (disposed) throw new Error("This first-person camera is disposed. Create a new controller.");
       // start() ends a host pause() (dialogue, menus) the same way resume() does; canvas clicks do not.
       suspended = false;
-      // Resume and repeated starts retain aim, held input and pending capture.
+      // Resume and repeated starts retain aim.
       // Only a stopped round starts again from its configured orientation.
       if (enabled) {
         mouse.start();

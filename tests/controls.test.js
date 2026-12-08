@@ -636,6 +636,41 @@ for (const view of ["third", "first"]) test(`${view}-person held keys survive ca
   assert.ok(speed() < .1, "keys held before the pause do not move the resumed player");
 });
 
+for (const view of ["third", "first"]) for (const [answer, request] of [["refused", () => Promise.reject(new Error("refused"))], ["never answered", () => new Promise(() => {})]])
+  test(`${view}-person play begins with start() and goes on when capture is ${answer}; a click captures, Escape pauses once`, async t => {
+    const world = await fixture(t), browser = surface(true), grant = browser.canvas.requestPointerLock;
+    const mouse = (type, x) => {
+      const e = Object.assign(new Event(type), { button: 0, clientX: x, clientY: 360 });
+      Object.defineProperty(e, "target", { value: browser.canvas });
+      (type === "mousemove" ? browser.doc : browser.canvas).dispatchEvent(e);
+    };
+    const heading = () => browser.camera.getWorldDirection(new THREE.Vector3());
+    browser.canvas.requestPointerLock = request;
+    const player = await world.addPlayer({ ...browser, model: hero(), view });
+    // A game that shows its pause screen when the player is inactive and hides it only on the button press.
+    let pauseScreens = 0, shown = false;
+    const frames = seconds => { for (let i = 0; i < seconds * 60; i++) { advance(world, 1 / 60); if (!player.active && !shown) { shown = true; pauseScreens++; } } };
+    player.start();
+    assert.equal(player.active, true, "active before the browser answers");
+    frames(.1); await new Promise(resolve => setImmediate(resolve)); frames(1);
+    assert.equal(player.active, true); assert.equal(player.locked, false); assert.equal(pauseScreens, 0);
+    assert.equal(browser.canvas.style.cursor, "default");
+    const before = heading();
+    mouse("mousemove", 640); mouse("mousemove", 700);
+    const moved = heading();
+    assert.ok(before.angleTo(moved) > .05, "the free mouse turns the camera");
+    mouse("mousemove", 1279);
+    const edge = heading();
+    await new Promise(resolve => setTimeout(resolve, 30)); frames(.2);
+    assert.ok(edge.angleTo(heading()) > .01, "the edge of the canvas keeps turning it");
+    browser.canvas.requestPointerLock = grant;
+    mouse("mousedown", 640);
+    assert.equal(player.locked, true); assert.equal(player.active, true); assert.equal(browser.canvas.style.cursor, "none");
+    browser.doc.exitPointerLock(); // Escape on a captured mouse: the browser releases it.
+    frames(1);
+    assert.equal(player.active, false); assert.equal(pauseScreens, 1);
+  });
+
 for (const view of ["third", "first"]) test(`${view}-person capture on a touch-only device is off unless lockPointer asks for it`, async t => {
   const world = await fixture(t);
   const start = async config => {
